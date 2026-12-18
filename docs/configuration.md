@@ -1061,6 +1061,31 @@ editing the `conf` file in a text editor. Use the examples as reference.
 </table>
 
 
+### linux_virtual_display
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Automatically create a virtual display that matches the client's resolution and refresh rate
+            for every stream. The best method is detected automatically: native headless outputs on sway
+            and Hyprland, or a virtual monitor on a free GPU connector (Intel, AMD, nouveau) on any other
+            desktop or X11. The connector method needs the helper installed by running the AppImage with
+            `--install`.
+            @note{Applies to Linux only.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}enabled@endcode</td>
+    </tr>
+    <tr>
+        <td>disabled</td>
+        <td>Stream the configured display, without creating a virtual one.</td>
+    </tr>
+</table>
+
+
 ### dd_configuration_option
 
 <table>
