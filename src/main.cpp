@@ -23,6 +23,10 @@
 #include "uuid.h"
 #include "video.h"
 
+#ifdef __linux__
+  #include "platform/linux/virtual_display/virtual_display.h"
+#endif
+
 #ifdef _WIN32
   #include "platform/windows/misc.h"
   #include "platform/windows/virtual_display.h"
@@ -342,6 +346,14 @@ int main(int argc, char *argv[]) {
   if (!platf_deinit_guard) {
     BOOST_LOG(error) << "Platform failed to initialize"sv;
   }
+
+#ifdef __linux__
+  // Remove virtual displays left behind by a crash, then report which method will be used
+  platf::vdisplay::cleanup_stale();
+  if (config::video.linux_virtual_display) {
+    platf::vdisplay::probe();
+  }
+#endif
 
   auto proc_deinit_guard = proc::init();
   if (!proc_deinit_guard) {
