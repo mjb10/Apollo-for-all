@@ -28,10 +28,11 @@ echo "
  ------            # This message
 
          $ARGV0  --install, -i
-                   # Install input rules sunshine.service files. Restart required.
+                   # Install input rules, sunshine.service and the virtual display helper
+                   # (sudo rule, or the configuration.nix snippet on NixOS). Restart required.
 
          $ARGV0  --remove, -r
-                   # Remove input rules sunshine.service files.
+                   # Remove input rules, sunshine.service and the virtual display helper.
 
          $ARGV0  --appimage-help
                    # Show available AppImage options
@@ -43,6 +44,7 @@ echo "
 "$SUNSHINE_BIN_HERE" --help | sed -e "s#$SUNSHINE_BIN_HERE#$ARGV0#g"
 }
 
+# shellcheck disable=SC2032  # sudo install below is the external binary, not this function
 function install() {
   # user input rules
   # shellcheck disable=SC2002
@@ -61,6 +63,28 @@ function install() {
 
   # setcap
   sudo setcap cap_sys_admin+p "$(readlink -f "$SUNSHINE_BIN_HERE")"
+
+  # virtual display helper (runs as root, called through sudo by Apollo)
+  # sudo runs the external install binary, not the install() function below
+  # shellcheck disable=SC2033
+  sudo install -D -m 0755 -o root -g root "$HERE/usr/libexec/apollo/apollo-vdisplay-helper" /usr/local/libexec/apollo/apollo-vdisplay-helper
+
+  user=$(id -un)
+  if grep -qE "^ID=\"?nixos\"?$" /etc/os-release; then
+    # NixOS: /etc/sudoers.d is managed by the system configuration, so only print the snippet
+    echo "NixOS detected. Add this to your configuration.nix, then run nixos-rebuild switch:"
+    echo "security.sudo.extraRules = [{ users = [ \"${user}\" ]; commands = [{ command = \"/usr/local/libexec/apollo/apollo-vdisplay-helper\"; options = [ \"NOPASSWD\" ]; }]; }];"
+  else
+    tmp_sudoers=$(mktemp)
+    echo "${user} ALL=(root) NOPASSWD: /usr/local/libexec/apollo/apollo-vdisplay-helper" > "$tmp_sudoers"
+    if sudo visudo -cf "$tmp_sudoers"; then
+      # shellcheck disable=SC2033
+      sudo install -m 0440 -o root -g root "$tmp_sudoers" /etc/sudoers.d/apollo-vdisplay
+    else
+      echo "Invalid sudoers snippet for the virtual display helper, not installed"
+    fi
+    rm -f "$tmp_sudoers"
+  fi
 }
 
 function remove() {
@@ -72,6 +96,10 @@ function remove() {
 
   # remove service
   sudo rm -f ~/.config/systemd/user/sunshine.service
+
+  # remove virtual display helper and its sudo rule
+  sudo rm -f /usr/local/libexec/apollo/apollo-vdisplay-helper
+  sudo rm -f /etc/sudoers.d/apollo-vdisplay
 }
 
 # process arguments
