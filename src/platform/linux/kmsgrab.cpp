@@ -292,6 +292,28 @@ namespace platf {
       std::uint32_t fb_id;
     };
 
+    // A display name that is not a plain index selects a connector by its kernel name
+    static bool is_output_name(const std::string &name) {
+      for (char c : name) {
+        if (c < '0' || c > '9') {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    // Kernel name of a connector, e.g. "HDMI-A-1", following drm_connector_enum_list
+    std::string connector_kernel_name(const drmModeConnector *conn) {
+      static constexpr std::string_view type_names[] = {
+        "Unknown"sv, "VGA"sv, "DVI-I"sv, "DVI-D"sv, "DVI-A"sv, "Composite"sv, "SVIDEO"sv, "LVDS"sv, "Component"sv, "DIN"sv, "DP"sv,
+        "HDMI-A"sv, "HDMI-B"sv, "TV"sv, "eDP"sv, "Virtual"sv, "DSI"sv, "DPI"sv, "Writeback"sv, "SPI"sv, "USB"sv,
+      };
+
+      std::string_view type = conn->connector_type < sizeof(type_names) / sizeof(type_names[0]) ? type_names[conn->connector_type] : "Unknown"sv;
+      return std::string {type} + '-' + std::to_string(conn->connector_type_id);
+    }
+
     class card_t {
     public:
       using connector_interal_t = util::safe_ptr<drmModeConnector, drmModeFreeConnector>;
@@ -467,6 +489,29 @@ namespace platf {
         return monitors;
       }
 
+      // Maps each CRTC to the kernel name of the connector it drives
+      std::map<std::uint32_t, std::string> crtc_names() {
+        std::map<std::uint32_t, std::string> names;
+        auto resources = res();
+        if (!resources) {
+          return names;
+        }
+
+        std::for_each_n(resources->connectors, resources->count_connectors, [this, &names](std::uint32_t id) {
+          auto conn = connector(id);
+          if (!conn || !conn->encoder_id) {
+            return;
+          }
+
+          auto enc = encoder(conn->encoder_id);
+          if (enc && enc->crtc_id) {
+            names.emplace(enc->crtc_id, connector_kernel_name(conn.get()));
+          }
+        });
+
+        return names;
+      }
+
       file_t handleFD(std::uint32_t handle) {
         file_t fb_fd;
 
@@ -590,6 +635,7 @@ namespace platf {
         delay = std::chrono::nanoseconds {1s} / config.framerate;
 
         int monitor_index = util::from_view(display_name);
+        const bool by_name = is_output_name(display_name);
         int monitor = 0;
 
         fs::path card_dir {"/dev/dri"sv};
@@ -615,6 +661,11 @@ namespace platf {
             }
           }
 
+          std::map<std::uint32_t, std::string> crtc_names;
+          if (by_name) {
+            crtc_names = card.crtc_names();
+          }
+
           auto end = std::end(card);
           for (auto plane = std::begin(card); plane != end; ++plane) {
             // Skip unused planes
@@ -626,7 +677,14 @@ namespace platf {
               continue;
             }
 
-            if (monitor != monitor_index) {
+            if (by_name) {
+              auto name = crtc_names.find(plane->crtc_id);
+              if (name == std::end(crtc_names) || name->second != display_name) {
+                continue;
+              }
+
+              BOOST_LOG(info) << "Selected KMS connector ["sv << display_name << ']';
+            } else if (monitor != monitor_index) {
               ++monitor;
               continue;
             }
@@ -741,7 +799,11 @@ namespace platf {
           }
         }
 
-        BOOST_LOG(error) << "Couldn't find monitor ["sv << monitor_index << ']';
+        if (by_name) {
+          BOOST_LOG(error) << "Output ["sv << display_name << "] not found"sv;
+        } else {
+          BOOST_LOG(error) << "Couldn't find monitor ["sv << monitor_index << ']';
+        }
         return -1;
 
       // Neatly break from nested for loop

@@ -32,6 +32,17 @@
 
 using namespace std::literals;
 
+// A display name that is not a plain index selects an X11 output by its name
+static bool is_output_name(const std::string &name) {
+  for (char c : name) {
+    if (c < '0' || c > '9') {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 namespace platf {
   int load_xcb();
   int load_x11();
@@ -398,11 +409,12 @@ namespace platf {
       refresh();
 
       int streamedMonitor = -1;
-      if (!display_name.empty()) {
+      const bool by_name = is_output_name(display_name);
+      if (!display_name.empty() && !by_name) {
         streamedMonitor = (int) util::from_view(display_name);
       }
 
-      if (streamedMonitor != -1) {
+      if (streamedMonitor != -1 || by_name) {
         BOOST_LOG(info) << "Configuring selected display ("sv << streamedMonitor << ") to stream"sv;
         screen_res_t screenr {x11::rr::GetScreenResources(xdisplay.get(), xwindow)};
         int output = screenr->noutput;
@@ -412,11 +424,20 @@ namespace platf {
         for (int x = 0; x < output; ++x) {
           output_info_t out_info {x11::rr::GetOutputInfo(xdisplay.get(), screenr.get(), screenr->outputs[x])};
           if (out_info) {
-            if (monitor++ == streamedMonitor) {
+            if (monitor++ == streamedMonitor || (by_name && display_name == out_info->name)) {
               result = std::move(out_info);
               break;
             }
           }
+        }
+
+        if (by_name) {
+          if (!result) {
+            BOOST_LOG(error) << "Output ["sv << display_name << "] not found"sv;
+            return -1;
+          }
+
+          BOOST_LOG(info) << "Selected X11 output ["sv << display_name << ']';
         }
 
         if (!result) {

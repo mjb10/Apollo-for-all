@@ -1082,6 +1082,19 @@ namespace video {
     }
   }
 
+#ifdef __linux__
+  // A display name that is not a plain index selects a Linux output by its name
+  static bool is_output_name(const std::string &name) {
+    for (char c : name) {
+      if (c < '0' || c > '9') {
+        return true;
+      }
+    }
+
+    return false;
+  }
+#endif
+
   /**
    * @brief Update the list of display names before or during a stream.
    * @details This will attempt to keep `current_display_index` pointing at the same display.
@@ -1102,6 +1115,23 @@ namespace video {
     // Refresh the display names
     auto old_display_names = std::move(display_names);
     display_names = platf::display_names(dev_type);
+
+#ifdef __linux__
+    // Linux backends open an output by name, so keep a named output in the list even if it isn't enumerated
+    if (is_output_name(output_name)) {
+      bool listed = false;
+      for (const auto &name : display_names) {
+        if (name == output_name) {
+          listed = true;
+          break;
+        }
+      }
+
+      if (!listed) {
+        display_names.emplace_back(output_name);
+      }
+    }
+#endif
 
     // If we now have no displays, let's put the old display array back and fail
     if (display_names.empty() && !old_display_names.empty()) {
