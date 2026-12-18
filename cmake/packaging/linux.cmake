@@ -154,3 +154,7 @@ endif()
 # metadata file
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_FQDN}.metainfo.xml"
         DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/metainfo")
+
+# Linux virtual display: root helper (the AppImage --install option copies it system-wide)
+install(PROGRAMS "${CMAKE_SOURCE_DIR}/packaging/linux/virtual-display/apollo-vdisplay-helper"
+        DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/apollo")

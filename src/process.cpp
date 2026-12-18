@@ -344,6 +344,47 @@ namespace proc {
 
 #else
 
+  #ifdef __linux__
+    if (config::video.linux_virtual_display) {
+      std::string device_name;
+      std::string device_uid;
+
+      if (_app.use_app_identity) {
+        device_name = _app.name;
+        device_uid = _app.per_client_app_identity ? launch_session->unique_id + _app.uuid : _app.uuid;
+      } else {
+        device_name = launch_session->device_name;
+        device_uid = launch_session->unique_id;
+      }
+
+      int target_fps = launch_session->fps ? launch_session->fps : 60000;
+      if (target_fps < 1000) {
+        target_fps *= 1000;
+      }
+      if (config::video.double_refreshrate) {
+        target_fps *= 2;
+      }
+
+      platf::vdisplay::request_t request {
+        device_uid,
+        device_name,
+        render_width,
+        render_height,
+        static_cast<std::uint32_t>(target_fps),
+      };
+
+      linux_vdisplay = platf::vdisplay::create(request);
+      if (linux_vdisplay) {
+        this->virtual_display = true;
+        this->display_name = linux_vdisplay->output_name;
+        config::video.output_name = linux_vdisplay->output_name;
+        BOOST_LOG(info) << "Streaming the virtual display ["sv << linux_vdisplay->output_name << "] ("sv << platf::vdisplay::to_string(linux_vdisplay->backend) << ')';
+      } else {
+        BOOST_LOG(warning) << "Virtual display not available, streaming the configured display"sv;
+      }
+    }
+  #endif
+
     display_device::configure_display(config::video, *launch_session);
 
 #endif
@@ -776,6 +817,13 @@ namespace proc {
         display_device::revert_configuration();
       }
 #else
+  #ifdef __linux__
+    if (linux_vdisplay) {
+      platf::vdisplay::remove(*linux_vdisplay);
+      linux_vdisplay.reset();
+    }
+  #endif
+
     if (proc::proc.get_last_run_app_name().length() > 0 && has_run) {
       display_device::revert_configuration();
 #endif
