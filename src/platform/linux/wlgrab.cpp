@@ -26,6 +26,17 @@ namespace wl {
     }
   };
 
+  // A display name that is not a plain index selects a Wayland output by its name
+  static bool is_output_name(const std::string &name) {
+    for (char c : name) {
+      if (c < '0' || c > '9') {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   class wlr_t: public platf::display_t {
   public:
     int init(platf::mem_type_e hwdevice_type, const std::string &display_name, const ::video::config_t &config) {
@@ -51,8 +62,32 @@ namespace wl {
       }
 
       auto monitor = interface.monitors[0].get();
+      bool listened = false;
 
-      if (!display_name.empty()) {
+      if (is_output_name(display_name)) {
+        // Output names are only known after listening to every monitor
+        for (auto &m : interface.monitors) {
+          m->listen(interface.output_manager);
+        }
+
+        display.roundtrip();
+        listened = true;
+
+        monitor = nullptr;
+        for (auto &m : interface.monitors) {
+          if (m->name == display_name) {
+            monitor = m.get();
+            break;
+          }
+        }
+
+        if (!monitor) {
+          BOOST_LOG(error) << "Output ["sv << display_name << "] not found"sv;
+          return -1;
+        }
+
+        BOOST_LOG(info) << "Selected Wayland output ["sv << display_name << ']';
+      } else if (!display_name.empty()) {
         auto streamedMonitor = util::from_view(display_name);
 
         if (streamedMonitor >= 0 && streamedMonitor < interface.monitors.size()) {
@@ -60,9 +95,11 @@ namespace wl {
         }
       }
 
-      monitor->listen(interface.output_manager);
+      if (!listened) {
+        monitor->listen(interface.output_manager);
 
-      display.roundtrip();
+        display.roundtrip();
+      }
 
       output = monitor->output;
 
