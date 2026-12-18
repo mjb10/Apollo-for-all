@@ -56,21 +56,25 @@ Después:
 - Usar el archivo de escritorio `dev.lizardbyte.app.Sunshine.desktop`.
 - Copiar el resultado a `bins/Apollo-x86_64.AppImage` (en el contenedor, `/out`).
 
-## Flujo de subagentes y worktrees
+## Flujo de subagentes y clones
 
 Un orquestador define tareas pequeñas y precisas. Los subagentes (Haiku) las implementan.
 
-1. Cada tarea tiene su propio **git worktree** en `.ramas/tarea-<x>` con la rama `tarea/<x>`. La carpeta `.ramas/` está en `.gitignore`.
-2. Los subagentes **nunca** cambian de rama, **nunca** hacen merge y **nunca** trabajan directamente en `/work/apollo`.
-3. El orquestador revisa el reporte y el diff de cada tarea, hace merge a `master` con `--no-ff`, y después elimina el worktree (`git worktree remove`) y la rama (`git branch -d`).
-4. El orquestador vigila que no queden subagentes colgados o zombis, y los cierra si hace falta.
+1. Cada tarea tiene su propia carpeta `.ramas/tarea-<x>`, que es un **clone separado** del repo. La carpeta `.ramas/` está en `.gitignore`.
+2. Dentro del clone, el subagente cambia a su rama con `git switch -c tarea/<x>` y trabaja y commitea **solo** ahí.
+3. Los subagentes **nunca** tocan `/work/apollo` directamente, **nunca** cambian la rama de la copia principal (que siempre queda en `master`) y **nunca** hacen merge.
+4. El orquestador revisa el reporte y el diff de cada tarea. Después, en `/work/apollo`, trae la rama, hace merge a `master` con `--no-ff`, borra la rama y la carpeta del clone.
+5. El orquestador vigila que no queden subagentes colgados o zombis, y los cierra si hace falta.
 
 ```bash
-git worktree add .ramas/tarea-<x> -b tarea/<x> master
-git -C .ramas/tarea-<x> add <archivos> && git -C .ramas/tarea-<x> commit -m "<mensaje>"
+git clone /work/apollo .ramas/tarea-<x>
+git -C .ramas/tarea-<x> switch -c tarea/<x>
+# el subagente trabaja y commitea dentro de .ramas/tarea-<x>
+cd /work/apollo
+git fetch .ramas/tarea-<x> tarea/<x>:tarea/<x>
 git merge --no-ff tarea/<x>
-git worktree remove .ramas/tarea-<x>
 git branch -d tarea/<x>
+rm -rf .ramas/tarea-<x>
 ```
 
 ## Reglas de código

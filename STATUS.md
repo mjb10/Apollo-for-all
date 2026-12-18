@@ -6,20 +6,20 @@ Fecha de corte: **2026-12-18**
 
 Apollo-for-all está agregando un **display virtual para Linux**. Así, cuando un cliente se conecta, el host crea (o habilita) una salida con la resolución y el refresh del cliente, sin depender de un monitor físico.
 
-Ya están integrados en master el generador de EDID, los adaptadores de compositor y la captura por nombre de salida. Las demás piezas están en curso y se integran por tareas, cada una en su rama.
+Ya están integradas en master las tareas A, B, C, D, F y G. Siguen en curso la fachada (E) y la documentación (H).
 
 ## Tablero de tareas
 
 | Tarea | Rama | Estado | Notas |
 |---|---|---|---|
-| A. Generador de EDID | `tarea/a-edid` | Mergeada | EDID 1.4 con timings CVT-RB v2. Validado con edid-decode (conformidad PASS). |
-| B. Conector KMS + helper root + instalación en AppRun | `tarea/b-kms` | En curso | Conector KMS, helper root `apollo-vdisplay-helper` y su instalación desde AppRun. |
-| C. Adaptadores de compositor | `tarea/c-compositor` | Mergeada | Detección de escritorio y habilitación de salidas en sway, Hyprland, niri, KDE, GNOME y X11. |
-| D. Captura por nombre de salida | `tarea/d-captura` | Mergeada | Nombre de salida (por ejemplo `HDMI-A-1`) además del índice numérico. |
+| A. Generador de EDID | `tarea/a-edid` | Integrada en master | EDID 1.4 con timings CVT-RB v2. Validado con edid-decode (conformidad PASS). |
+| B. Conector KMS + helper root + instalación en AppRun | `tarea/b-kms` | Integrada en master | Conector KMS, helper root `apollo-vdisplay-helper` y su instalación desde AppRun. |
+| C. Adaptadores de compositor | `tarea/c-compositor` | Integrada en master | Detección de escritorio y habilitación de salidas en sway, Hyprland, niri, KDE, GNOME y X11. |
+| D. Captura por nombre de salida | `tarea/d-captura` | Integrada en master | Nombre de salida (por ejemplo `HDMI-A-1`) además del índice numérico. |
 | E. Fachada | `tarea/e-fachada` | En curso | Selección automática del backend en `virtual_display.{h,cpp}`. |
-| F. Opción de configuración y UI web | `tarea/f-config` | En curso | Opción `linux_virtual_display` y su pantalla en la interfaz web. |
-| G. Integración en process/main/cmake | `tarea/g-integracion` | En curso | Cableado en process, main y CMake. |
-| H. Documentación | `tarea/h-docs` | En curso | `AGENTS.md`, `STATUS.md` y `CHANGELOG.md`. |
+| F. Opción de configuración y UI web | `tarea/f-config` | Integrada en master | Opción `linux_virtual_display` y su pantalla en la interfaz web. |
+| G. Integración en process/main/cmake | `tarea/g-integracion` | Integrada en master | Cableado en process, main y CMake. |
+| H. Documentación | `tarea/h-docs` | En curso (corrección) | `AGENTS.md`, `STATUS.md` y `CHANGELOG.md`. |
 
 ## Trabajo pendiente
 
