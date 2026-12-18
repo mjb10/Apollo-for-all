@@ -89,6 +89,8 @@
     "working_dir_desc": "El directorio de trabajo que debe pasarse al proceso. Por ejemplo, algunas aplicaciones usan el directorio de trabajo para buscar archivos de configuración. Si no se establece, Apollo se establecerá por defecto en el directorio padre del comando"
   },
   "config": {
+    "linux_virtual_display": "Pantalla virtual automática (Linux)",
+    "linux_virtual_display_desc": "Crea una pantalla virtual con la resolución y la frecuencia del cliente en cada transmisión. El método se detecta solo. La pantalla virtual por conector necesita el helper instalado con la opción --install del AppImage.",
     "adapter_name": "Nombre del adaptador",
     "adapter_name_desc_linux_1": "Especifique manualmente un GPU a usar para capturar.",
     "adapter_name_desc_linux_2": "para encontrar todos los dispositivos capaces de VAAPI",

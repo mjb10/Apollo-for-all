@@ -23,6 +23,7 @@ namespace config {
     bool headless_mode;
     bool limit_framerate;
     bool double_refreshrate;
+    bool linux_virtual_display;  ///< Linux: create a virtual display automatically for each stream
     // ffmpeg params
     int qp;  // higher == more compression and less quality
 
