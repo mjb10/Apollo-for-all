@@ -32,3 +32,10 @@ namespace dyn {
   void *handle(const std::vector<const char *> &libs);
 
 }  // namespace dyn
+
+namespace platf {
+  /**
+   * @brief True when screen capture uses the Wayland backend (wlr-export-dmabuf).
+   */
+  bool wayland_capture_active();
+}  // namespace platf

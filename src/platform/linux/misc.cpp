@@ -943,6 +943,14 @@ std::string get_local_ip_for_gateway() {
     return {};
   }
 
+  bool wayland_capture_active() {
+#ifdef SUNSHINE_BUILD_WAYLAND
+    return sources[source::WAYLAND];
+#else
+    return false;
+#endif
+  }
+
   /**
    * @brief Returns if GPUs/drivers have changed since the last call to this function.
    * @return `true` if a change has occurred or if it is unknown whether a change occurred.
