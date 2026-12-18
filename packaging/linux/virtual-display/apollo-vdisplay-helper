@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+#
+# apollo-vdisplay-helper: plug or unplug a virtual monitor on a DRM connector.
+#
+# Runs as root, normally via `sudo -n` from Apollo (src/platform/linux/virtual_display/kms_connector.cpp).
+# It writes an EDID override to debugfs and then forces the connector status, which makes the
+# kernel send a hotplug event so compositors and X11 see a new monitor.
+#
+# Usage:
+#   apollo-vdisplay-helper check
+#   apollo-vdisplay-helper attach <cardN> <CONNECTOR> <edid-hex|none>
+#   apollo-vdisplay-helper detach <cardN> <CONNECTOR>
+#
+# Exit codes: 0 ok, 1 runtime failure, 2 not root, 64 usage or validation error.
+
+set -euo pipefail
+umask 077
+export PATH=/run/current-system/sw/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+PROG=apollo-vdisplay-helper
+DEFAULT_SYSFS=/sys/class/drm
+DEFAULT_DEBUGFS=/sys/kernel/debug/dri
+
+SYSFS_ROOT=$DEFAULT_SYSFS
+DEBUGFS_ROOT=$DEFAULT_DEBUGFS
+# Test-only overrides. Ignored under sudo, so a caller cannot redirect the writes.
+if [ -z "${SUDO_USER:-}" ]; then
+  SYSFS_ROOT=${APOLLO_VDISPLAY_SYSFS:-$DEFAULT_SYSFS}
+  DEBUGFS_ROOT=${APOLLO_VDISPLAY_DEBUGFS:-$DEFAULT_DEBUGFS}
+fi
+
+WORK_DIR=""
+EDID_FILE=""
+
+cleanup() {
+  if [ -n "$WORK_DIR" ]; then
+    rm -rf "$WORK_DIR"
+  fi
+}
+trap cleanup EXIT
+
+die() {
+  local code=$1
+  shift
+  echo "$PROG: $*" >&2
+  exit "$code"
+}
+
+usage() {
+  echo "usage: $PROG check | attach <cardN> <CONNECTOR> <edid-hex|none> | detach <cardN> <CONNECTOR>" >&2
+  exit 64
+}
+
+validate_card() {
+  local re='^card[0-9]{1,3}$'
+  [[ $1 =~ $re ]] || die 64 "invalid card: $1"
+}
+
+validate_connector() {
+  local re='^[A-Za-z][A-Za-z0-9]*(-[A-Za-z])?-[0-9]{1,3}$'
+  [[ $1 =~ $re ]] || die 64 "invalid connector: $1"
+}
+
+validate_edid() {
+  local re='^[0-9a-f]+$'
+  if [ "$1" = none ]; then
+    return 0
+  fi
+  [[ $1 =~ $re ]] || die 64 "invalid EDID: expected 'none' or lowercase hex"
+  local len=${#1}
+  if [ $((len % 256)) -ne 0 ] || [ "$len" -gt 2048 ]; then
+    die 64 "invalid EDID length: $len hex digits (need a multiple of 256, at most 2048)"
+  fi
+}
+
+require_connector() {
+  local dir="$SYSFS_ROOT/$1-$2"
+  if [ ! -d "$dir" ] || [ ! -f "$dir/status" ]; then
+    die 64 "no such connector: $1-$2"
+  fi
+}
+
+ensure_debugfs() {
+  if [ "$DEBUGFS_ROOT" = "$DEFAULT_DEBUGFS" ] && [ ! -d "$DEBUGFS_ROOT" ]; then
+    mount -t debugfs debugfs /sys/kernel/debug >/dev/null 2>&1 || true
+  fi
+}
+
+# Sets EDID_FILE to the edid_override file of the connector, or "" if there is none.
+find_edid_override() {
+  local card=$1 connector=$2 num=${1#card} slot="" dir
+  if [ -e "$SYSFS_ROOT/$card/device" ]; then
+    slot=$(basename "$(readlink -f "$SYSFS_ROOT/$card/device")") || slot=""
+  fi
+  EDID_FILE=""
+  for dir in "$DEBUGFS_ROOT/$num/$connector" ${slot:+"$DEBUGFS_ROOT/$slot/$connector"}; do
+    if [ -e "$dir/edid_override" ]; then
+      EDID_FILE="$dir/edid_override"
+      return 0
+    fi
+  done
+  return 0
+}
+
+# Converts lowercase hex to binary (\xHH escapes, so 0x00 bytes work) and writes it to the target.
+write_edid() {
+  local hex=$1 target=$2 i esc=""
+  WORK_DIR=$(mktemp -d)
+  local bin="$WORK_DIR/edid.bin"
+  for ((i = 0; i < ${#hex}; i += 2)); do
+    esc+="\\x${hex:i:2}"
+  done
+  printf '%b' "$esc" > "$bin"
+  if ! cat "$bin" > "$target"; then
+    die 1 "cannot write EDID to $target"
+  fi
+}
+
+cmd_check() {
+  if [ ! -d "$SYSFS_ROOT" ]; then
+    die 1 "sysfs root $SYSFS_ROOT not found"
+  fi
+  ensure_debugfs
+  local found=""
+  if [ -d "$DEBUGFS_ROOT" ]; then
+    found=$(find "$DEBUGFS_ROOT" -mindepth 2 -maxdepth 3 -name edid_override 2>/dev/null | head -n 1) || true
+  fi
+  if [ -n "$found" ]; then
+    echo "EDID override: available"
+  else
+    echo "EDID override: not available (debugfs not mounted or no edid_override)"
+  fi
+}
+
+cmd_attach() {
+  local card=$1 connector=$2 edid=$3
+  local name="$card-$connector"
+  ensure_debugfs
+  find_edid_override "$card" "$connector"
+  if [ "$edid" != none ]; then
+    if [ -n "$EDID_FILE" ]; then
+      write_edid "$edid" "$EDID_FILE"
+    else
+      echo "$PROG: warning: no EDID override for $name, the kernel default modes will be used" >&2
+    fi
+  fi
+  if ! echo on > "$SYSFS_ROOT/$name/status"; then
+    die 1 "cannot force $name on"
+  fi
+}
+
+cmd_detach() {
+  local card=$1 connector=$2
+  local name="$card-$connector"
+  ensure_debugfs
+  find_edid_override "$card" "$connector"
+  if [ -n "$EDID_FILE" ]; then
+    if ! echo reset > "$EDID_FILE"; then
+      echo "$PROG: warning: cannot reset the EDID override of $name" >&2
+    fi
+  fi
+  if ! echo detect > "$SYSFS_ROOT/$name/status"; then
+    die 1 "cannot re-detect $name"
+  fi
+}
+
+main() {
+  if [ "${EUID}" -ne 0 ]; then
+    echo "$PROG: must run as root (use sudo)" >&2
+    exit 2
+  fi
+  [ $# -ge 1 ] || usage
+  case "$1" in
+    check)
+      [ $# -eq 1 ] || usage
+      cmd_check
+      ;;
+    attach)
+      [ $# -eq 4 ] || usage
+      validate_card "$2"
+      validate_connector "$3"
+      validate_edid "$4"
+      require_connector "$2" "$3"
+      cmd_attach "$2" "$3" "$4"
+      ;;
+    detach)
+      [ $# -eq 3 ] || usage
+      validate_card "$2"
+      validate_connector "$3"
+      require_connector "$2" "$3"
+      cmd_detach "$2" "$3"
+      ;;
+    *)
+      usage
+      ;;
+  esac
+}
+
+main "$@"
