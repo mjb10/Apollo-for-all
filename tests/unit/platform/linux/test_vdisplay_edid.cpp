@@ -91,7 +91,7 @@
     EXPECT_EQ(edid[57], 0x50);  // h_blank 80
     EXPECT_EQ(edid[58], 0x70);  // (1920 >> 8) << 4 | (80 >> 8)
     EXPECT_EQ(edid[59], 0x38);  // v_active 1080 = 0x438, low byte
-    EXPECT_EQ(edid[60], 0x2F);  // v_blank 31 = 0x1F... see below
+    EXPECT_EQ(edid[60], 0x1F);  // v_blank 31 = 0x1F (V total 1111)
     EXPECT_EQ(edid[61], 0x40);
   }
 
@@ -153,8 +153,8 @@
     ASSERT_EQ(edid.size(), 128u);
     EXPECT_TRUE(checksum_ok(edid));
     EXPECT_LE(dtd_pixel_clock_khz(edid), 655350u);
-    // The lowered refresh must be below the requested 120 Hz (range descriptor max V is >= 60).
-    EXPECT_LT(cvt_rb2(4095, 4095, 120000).pixel_clock_khz, 655350u + 1u);
+    // Precondition: without lowering, this mode would not fit in a DTD.
+    EXPECT_GT(cvt_rb2(4095, 4095, 120000).pixel_clock_khz, 655350u);  // raw mode exceeds the EDID DTD limit
   }
 
   TEST(VdisplayEdidHelpers, ToHexLength256Lowercase) {
