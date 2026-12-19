@@ -5,6 +5,7 @@
 
 #include "../tests_common.h"
 
+#include <src/config.h>
 #include <src/nvhttp.h>
 
 using namespace nvhttp;
@@ -79,6 +80,13 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
 struct PairingTest: testing::TestWithParam<std::tuple<pairing_input, pairing_output>> {};
 
 TEST_P(PairingTest, Run) {
+  // Unit test: never load or save sunshine_state.json (add_authorized_client would do it).
+  struct fresh_state_guard_t {
+    bool previous = config::sunshine.flags[config::flag::FRESH_STATE];
+    fresh_state_guard_t() { config::sunshine.flags[config::flag::FRESH_STATE] = true; }
+    ~fresh_state_guard_t() { config::sunshine.flags[config::flag::FRESH_STATE] = previous; }
+  } fresh_state_guard;
+
   auto [input, expected] = GetParam();
 
   boost::property_tree::ptree tree;
