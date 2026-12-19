@@ -17,44 +17,59 @@ Guía para cualquier agente de IA que trabaje en este repositorio.
 
 - **Todo** el desarrollo, los builds y las pruebas se hacen **solo dentro del contenedor Docker `apollo-dev`**.
 - **Nada se instala ni se compila en el host.**
-- Imagen base: `ubuntu:22.04` (la misma base que usaba el CI de AppImage upstream).
+- Imagen `apollo-dev:base`: una sola capa, de unos 6.6 GB. Se generó aplanando el contenedor de desarrollo (`docker export` + `docker import`). La base original era `ubuntu:22.04`.
 
 ### Layout del contenedor
 
 | Ruta en el contenedor | Qué es |
 |---|---|
-| `/work/apollo` | Repo de trabajo (git, rama `master`). Siempre se queda en `master`. |
-| `/build/apollo` | Árbol de build para el AppImage (dependencias y CUDA 12.9.1, instalados por `scripts/linux_build.sh --step=deps`). |
+| `/work/apollo` | Repo de trabajo (git, rama `master`). Siempre se queda en `master`. Su build dir es `build/`. |
+| `/opt/cuda` | CUDA 12.9, recortado a lo que necesita nvcc (bin, nvvm, include, cudart/cudadevrt). Ocupa unos 381 MB. `build/cuda` es un symlink a esta carpeta. |
+| `/opt/src/libva` | Fuentes de libva 2.24.1. |
+| `/opt/apollo-tools/build.sh` | Symlink a `/work/apollo/scripts/apollo-dev-build.sh`. |
 | `/src` | Repo del host montado en solo lectura. |
 | `/out` | Carpeta `bins/` del host. Solo recibe el `.AppImage` final. |
+
+El árbol `/build/apollo` ya no existe. Las listas de apt se borran para ahorrar disco: el script de build instala los paquetes que falten con `apt-get update` previo.
 
 ### Crear el contenedor
 
 ```bash
-docker run -d --name apollo-dev -v <repo>:/src:ro -v <repo>/bins:/out ubuntu:22.04 sleep infinity
+docker run -d --init --name apollo-dev -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v <repo>:/src:ro -v <repo>/bins:/out apollo-dev:base sleep infinity
 ```
+
+`--init` hace que PID 1 sea `docker-init`, que recoge los procesos zombis.
+
+### Disco
+
+El disco del host es limitado. Dentro del contenedor se guarda solo lo que necesita el build.
+
+- Para achicar la imagen: limpiar dentro del contenedor, después `docker export apollo-dev | docker import --change 'CMD ["sleep","infinity"]' - apollo-dev:base`, recrear el contenedor con el comando de arriba y verificar. Recién entonces se hace `docker rmi` de la imagen anterior.
+- Si el host tiene menos de 20 GB libres, aplanar enseguida.
+- Nunca tocar imágenes Docker que no sean de `apollo-dev`.
 
 ## Build y AppImage
 
-Dentro del contenedor, desde `/work/apollo`:
+Todo el build se hace dentro del contenedor con `scripts/apollo-dev-build.sh`. Dentro del contenedor, ese script está como `/opt/apollo-tools/build.sh`:
 
 ```bash
-bash ./scripts/linux_build.sh --step=deps|cmake|validation|build --appimage-build --skip-cleanup --skip-package --ubuntu-test-repo --sudo-off --publisher-name= --publisher-website= --publisher-issue-url=
+/opt/apollo-tools/build.sh libva
+/opt/apollo-tools/build.sh cmake
+/opt/apollo-tools/build.sh build
+/opt/apollo-tools/build.sh build-tests
+/opt/apollo-tools/build.sh test [gtest-filter]
+/opt/apollo-tools/build.sh package
 ```
 
-Empaquetado del AppImage:
+Modos:
 
-```bash
-DESTDIR=AppDir ninja install
-```
+- `libva`: compila libva 2.24.1 con los backends DRM y X11. El FFmpeg precompilado enlaza libva-x11, y la libva 2.14 de Ubuntu 22.04 es demasiado vieja para los drivers actuales.
+- `cmake`: ejecuta `linux_build.sh --step=cmake` y `--step=validation`. La validación hoy falla porque una URL de captura de pantalla de `metainfo.xml` (upstream) ya no existe. El configure en sí funciona.
+- `build`: ejecuta `linux_build.sh --step=build`.
+- `build-tests` y `test [gtest-filter]`: los tests corren bajo Xvfb.
+- `package`: hace `cmake --install` en AppDir, agrega `AppRun`, un icono PNG de 256x256 como `.DirIcon`, y ejecuta linuxdeploy con el plugin gtk. Salida: `/out/Apollo-x86_64.AppImage`, con modo 755.
 
-Después:
-
-- Copiar `packaging/linux/AppImage/AppRun` al AppDir.
-- Ejecutar linuxdeploy con `--plugin gtk`, con `DEPLOY_GTK_VERSION=3` y `APPIMAGE_EXTRACT_AND_RUN=1`.
-- Copiar el icono `apollo.svg` como `sunshine.svg`.
-- Usar el archivo de escritorio `dev.lizardbyte.app.Sunshine.desktop`.
-- Copiar el resultado a `bins/Apollo-x86_64.AppImage` (en el contenedor, `/out`).
+linuxdeploy nunca se ejecuta como AppImage: el host (NixOS) registra los AppImage en binfmt_misc, y ese intérprete no existe en el contenedor. El script extrae el squashfs de linuxdeploy y ejecuta su `AppRun`.
 
 ## Flujo de subagentes y clones
 
@@ -65,6 +80,7 @@ Un orquestador define tareas pequeñas y precisas. Los subagentes (Haiku) las im
 3. Los subagentes **nunca** tocan `/work/apollo` directamente, **nunca** cambian la rama de la copia principal (que siempre queda en `master`) y **nunca** hacen merge.
 4. El orquestador revisa el reporte y el diff de cada tarea. Después, en `/work/apollo`, trae la rama, hace merge a `master` con `--no-ff`, borra la rama y la carpeta del clone.
 5. El orquestador vigila que no queden subagentes colgados o zombis, y los cierra si hace falta.
+6. Los subagentes **nunca** desactivan ni eluden los hooks de git (`core.hooksPath`, `--no-verify`). Si un hook les bloquea algo, se detienen y lo reportan.
 
 ```bash
 git clone /work/apollo .ramas/tarea-<x>
