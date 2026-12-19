@@ -8,11 +8,11 @@ Apollo-for-all agrega un **display virtual para Linux**. Así, cuando un cliente
 
 **Trabajo terminado.** El 2026-12-18 el usuario confirmó que el AppImage funciona correctamente en su escritorio niri (Wayland) del sistema principal.
 
-Todas las tareas (A a O) están integradas en `master`, que ya está publicado en `origin`. Sus ramas y clones fueron borrados.
+Todas las tareas (A a O) están integradas en `master`. Sus ramas y clones fueron borrados.
 
 ### Resultados
 
-- **Build**: OK (master en el commit d0169c3, antes de esta tarea de documentación).
+- **Build**: OK (master en el commit `3874a06`, antes de las tareas de documentación).
 - **Tests**: 275 ejecutados, 242 pasan y 33 fallan. Los 33 fallos son tests upstream heredados de Sunshine que Apollo nunca actualizó; no los causa este trabajo:
   - `DisplayDeviceConfigTest` (28): Apollo guarda los refresh rates en milihertz, y los tests esperan hertz.
   - `ConfigConsistencyTest` (2): opciones de Apollo que faltan en `docs/configuration.md` y en `en.json`, y diferencias de orden causadas por `isolated_virtual_display_option`.
