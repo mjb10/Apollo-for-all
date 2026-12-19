@@ -157,9 +157,11 @@ No real time chat support will ever be provided for Apollo and Artemis. Includin
 
 ### Direct Download
 
+#### For Windows:
 **Recommended**
 
 [Releases](https://github.com/ClassicOldSong/Apollo/releases)
+
 
 ### WinGet
 
@@ -189,6 +191,13 @@ choco upgrade apollo -y
 Same command can be used to upgrade, add to a scheduled task to automate updates.
 
 See more details on the chocolatey package [here](https://community.chocolatey.org/packages/apollo)
+
+
+### For Linux
+See **bins/** folder and search for the Appimage file.
+
+### For MacOS
+*Work in progress*
 
 ## Disclaimer
 
