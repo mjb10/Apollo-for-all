@@ -128,23 +128,60 @@ namespace platf::vdisplay {
     std::vector<std::string> read_state() {
       std::vector<std::string> lines;
       const auto path = state_file_path();
-      if (path.empty() || state_file_missing(path)) {
+      if (path.empty()) {
         return lines;
       }
-      if (!state_file_trusted(path)) {
+
+      // Open without following symlinks, then check the opened file itself: no check-then-open window.
+      const int fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+      if (fd < 0) {
+        if (errno != ENOENT) {
+          BOOST_LOG(warning) << "Ignoring untrusted virtual display state file "sv << path;
+        }
+        return lines;
+      }
+
+      struct stat st {};
+      if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != getuid() || (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+        ::close(fd);
         BOOST_LOG(warning) << "Ignoring untrusted virtual display state file "sv << path;
         return lines;
       }
+
+      std::string content;
+      bool ok = true;
       try {
-        std::ifstream file(path);
-        std::string line;
-        while (std::getline(file, line)) {
-          if (!line.empty()) {
-            lines.push_back(line);
+        char buffer[4096];
+        while (true) {
+          const ssize_t n = ::read(fd, buffer, sizeof(buffer));
+          if (n < 0) {
+            if (errno == EINTR) {
+              continue;
+            }
+            ok = false;
+            break;
           }
+          if (n == 0) {
+            break;
+          }
+          content.append(buffer, static_cast<std::size_t>(n));
         }
       } catch (...) {
-        BOOST_LOG(warning) << "Virtual display: could not read the state file"sv;
+        ok = false;
+      }
+      ::close(fd);
+
+      if (!ok) {
+        BOOST_LOG(warning) << "Ignoring untrusted virtual display state file "sv << path;
+        return lines;
+      }
+
+      std::istringstream in(content);
+      std::string line;
+      while (std::getline(in, line)) {
+        if (!line.empty()) {
+          lines.push_back(line);
+        }
       }
       return lines;
     }
