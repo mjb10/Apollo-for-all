@@ -6,18 +6,21 @@ Fecha de corte: **2026-12-18**
 
 Apollo-for-all agrega un **display virtual para Linux**. Así, cuando un cliente se conecta, el host crea (o habilita) una salida con la resolución y el refresh del cliente, sin depender de un monitor físico.
 
-Todas las tareas (A a N) están integradas en master. Sus ramas y clones fueron borrados.
+**Trabajo terminado.** El 2026-12-18 el usuario confirmó que el AppImage funciona correctamente en su escritorio niri (Wayland) del sistema principal.
+
+Todas las tareas (A a O) están integradas en `master`. Sus ramas y clones fueron borrados.
 
 ### Resultados
 
-- **Build**: OK (master en el commit d0169c3, antes de esta tarea de documentación).
+- **Build**: OK (master en el commit `3874a06`, antes de las tareas de documentación).
 - **Tests**: 275 ejecutados, 242 pasan y 33 fallan. Los 33 fallos son tests upstream heredados de Sunshine que Apollo nunca actualizó; no los causa este trabajo:
   - `DisplayDeviceConfigTest` (28): Apollo guarda los refresh rates en milihertz, y los tests esperan hertz.
   - `ConfigConsistencyTest` (2): opciones de Apollo que faltan en `docs/configuration.md` y en `en.json`, y diferencias de orden causadas por `isolated_virtual_display_option`.
   - `MdnsInstanceNameTest` (3): los tests esperan "Sunshine" y Apollo devuelve "Apollo".
   - Los 32 tests del display virtual (EDID, KMS, archivo de estado) pasan. Los 9 tests de pairing también.
-- **AppImage**: `bins/Apollo-x86_64.AppImage`, de 43.764.216 bytes, ejecutable. Smoke test: `--help` funciona, no faltan bibliotecas y incluye el helper `usr/libexec/apollo/apollo-vdisplay-helper`.
-- **Disco**: la imagen de desarrollo pasó de 20.1 GB a 6.6 GB.
+- **AppImage**: `bins/Apollo-x86_64.AppImage`, de 43.764.216 bytes, ejecutable y versionado en el repo. Smoke test: `--help` funciona, no faltan bibliotecas y incluye el helper `usr/libexec/apollo/apollo-vdisplay-helper`.
+- **Prueba real**: funciona en niri (Wayland), en el sistema principal del usuario. X11 todavía no se probó.
+- **Disco**: la imagen de desarrollo pasó de 20.1 GB a 6.6 GB. Al terminar el trabajo se borraron el contenedor `apollo-dev` y las imágenes `apollo-dev:base` y `ubuntu:22.04`.
 
 ## Tablero de tareas
 
@@ -38,23 +41,18 @@ Todas las tareas (A a N) están integradas en master. Sus ramas y clones fueron 
 | M. Test de pairing con estado nuevo | `tarea/m-pairing-state` | Integrada en master | El test de pairing corre con `FRESH_STATE`, así que no escribe archivo de estado. |
 | N1. Script de build en el repo | `tarea/n1-script` | Integrada en master | `scripts/apollo-dev-build.sh`; en el contenedor, `/opt/apollo-tools/build.sh` es un symlink a ese archivo. Instala paquetes solo si faltan (`need_pkg`). |
 | N2. Documentación final | `tarea/n2-docs` | Integrada en master | `AGENTS.md`, `STATUS.md` y `CHANGELOG.md` actualizados. |
+| O1. Estado final | `tarea/o1-status` | Integrada en master | `STATUS.md` con el trabajo terminado y la prueba en niri. |
+| O2. Receta del contenedor | `tarea/o2-agents` | Integrada en master | `AGENTS.md` explica cómo recrear el contenedor desde cero. |
 
 ## Contenedor de desarrollo
 
-- Imagen `apollo-dev:base`, de una sola capa, unos 6.6 GB. Se arranca con `--init`.
-- Layout y comandos de build: ver `AGENTS.md`.
+El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar el trabajo (2026-12-18). Para volver a compilar, hay que recrearlo desde cero: ver `AGENTS.md`, sección "Recrear el contenedor desde cero".
 
 ## Trabajo pendiente
 
-1. Prueba real en la máquina del usuario:
-   - Escritorio niri sobre Wayland (prioridad).
-   - X11, también por probar.
-   - GPU Intel UHD 630 y GPU NVIDIA Quadro RTX 3000.
-   - Conectores libres de Intel: `card1-HDMI-A-1` y `card1-DP-1`.
-   - Capturas de pantalla de cada paso, guardadas según la regla de capturas del proyecto.
-2. Llevar los cambios del repo del contenedor al repo del host (a decidir con el usuario).
-3. Opcional: actualizar los 33 tests upstream que fallan.
-4. Opcional: corregir la URL de captura muerta en `metainfo.xml`, para que pase el paso de validación.
+1. Probar en X11 (en niri sobre Wayland ya funciona).
+2. Opcional: actualizar los 33 tests upstream que fallan.
+3. Opcional: corregir la URL de captura muerta en `metainfo.xml`, para que pase el paso de validación.
 
 ## Limitaciones conocidas
 
