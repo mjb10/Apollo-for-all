@@ -119,7 +119,7 @@ Código en `src/platform/linux/virtual_display/`:
 | `kms_connector.{h,cpp}` | Elige un conector libre (prioridad HDMI > DVI > DP > VGA; omite eDP/LVDS y el driver propietario de NVIDIA). Escribe el EDID en `edid_override` de debugfs y fuerza el conector con `status` de sysfs. |
 | `packaging/linux/virtual-display/apollo-vdisplay-helper` | Helper en bash que corre como root mediante `sudo -n`. |
 | `compositor.{h,cpp}` | Detecta el escritorio (sway, Hyprland, niri, KDE, GNOME, X11). Crea salidas headless nativas en sway y Hyprland, y habilita la salida con el modo correcto en niri, sway, Hyprland, KDE y X11 (xrandr). |
-| `virtual_display.{h,cpp}` | Fachada con selección automática: headless si está disponible con captura Wayland, si no conector KMS, si no ninguno. Archivo de estado `$XDG_RUNTIME_DIR/apollo-vdisplay.state` para limpiar tras un crash. |
+| `virtual_display.{h,cpp}` | Fachada con selección automática: headless si está disponible con captura Wayland, si no conector KMS, si no ninguno. Archivo de estado para limpiar tras un crash: `$XDG_RUNTIME_DIR/apollo-vdisplay.state` si ese directorio es privado; si no, `~/.config/sunshine/apollo-vdisplay.state`. |
 
 Otros puntos relacionados:
 

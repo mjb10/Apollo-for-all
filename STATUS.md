@@ -6,7 +6,7 @@ Fecha de corte: **2026-12-18**
 
 Apollo-for-all agrega un **display virtual para Linux**. Así, cuando un cliente se conecta, el host crea (o habilita) una salida con la resolución y el refresh del cliente, sin depender de un monitor físico.
 
-Todas las tareas (A a M) están integradas en master. Sus ramas y clones fueron borrados.
+Todas las tareas (A a N) están integradas en master. Sus ramas y clones fueron borrados.
 
 ### Resultados
 
@@ -31,11 +31,13 @@ Todas las tareas (A a M) están integradas en master. Sus ramas y clones fueron 
 | F. Opción de configuración y UI web | `tarea/f-config` | Integrada en master | Opción `linux_virtual_display` y su pantalla en la interfaz web. |
 | G. Integración en process/main/cmake | `tarea/g-integracion` | Integrada en master | Cableado en process, main y CMake. |
 | H. Documentación | `tarea/h-docs` | Integrada en master | `AGENTS.md`, `STATUS.md` y `CHANGELOG.md`. |
-| I. Archivo de estado endurecido | — | Integrada en master | `$XDG_RUNTIME_DIR` solo si es privado; si no, `~/.config/sunshine/apollo-vdisplay.state`. O_NOFOLLOW, modo 0600, lectura por un fd de confianza. Nombres de card y conector validados en la limpieza. |
-| J. Test de pairing adaptado | — | Integrada en master | Test de pairing adaptado a `clientpairingsecret` de Apollo. |
-| K. Expectativas de tests de EDID | — | Integrada en master | Dos expectativas erróneas corregidas. Verificado con edid-decode: 1080p60 DTD 133.320 MHz, blanking vertical 31, conformidad PASS. |
-| L. Use-after-free en pairing | — | Integrada en master | Corregido en `nvhttp::clientpairingsecret`: la sesión se borraba de `map_id_sess` mientras seguía en uso. Bug upstream de Apollo, preexistente. |
-| M. Test de pairing con estado nuevo | — | Integrada en master | El test de pairing corre con `FRESH_STATE`, así que no escribe archivo de estado. |
+| I. Archivo de estado endurecido | `tarea/i-estado` | Integrada en master | `$XDG_RUNTIME_DIR` solo si es privado; si no, `~/.config/sunshine/apollo-vdisplay.state`. O_NOFOLLOW, modo 0600, lectura por un fd de confianza. Nombres de card y conector validados en la limpieza. |
+| J. Test de pairing adaptado | `tarea/j-tests` | Integrada en master | Test de pairing adaptado a `clientpairingsecret` de Apollo. |
+| K. Expectativas de tests de EDID | `tarea/k-edid-tests` | Integrada en master | Dos expectativas erróneas corregidas. Verificado con edid-decode: 1080p60 DTD 133.320 MHz, blanking vertical 31, conformidad PASS. |
+| L. Use-after-free en pairing | `tarea/l-nvhttp-uaf` | Integrada en master | Corregido en `nvhttp::clientpairingsecret`: la sesión se borraba de `map_id_sess` mientras seguía en uso. Bug upstream de Apollo, preexistente. |
+| M. Test de pairing con estado nuevo | `tarea/m-pairing-state` | Integrada en master | El test de pairing corre con `FRESH_STATE`, así que no escribe archivo de estado. |
+| N1. Script de build en el repo | `tarea/n1-script` | Integrada en master | `scripts/apollo-dev-build.sh`; en el contenedor, `/opt/apollo-tools/build.sh` es un symlink a ese archivo. Instala paquetes solo si faltan (`need_pkg`). |
+| N2. Documentación final | `tarea/n2-docs` | Integrada en master | `AGENTS.md`, `STATUS.md` y `CHANGELOG.md` actualizados. |
 
 ## Contenedor de desarrollo
 
