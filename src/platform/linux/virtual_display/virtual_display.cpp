@@ -10,14 +10,23 @@
 #include "src/platform/linux/misc.h"
 
 #include <chrono>
+#include <cerrno>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <regex>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <thread>
-#include <unistd.h>
 #include <vector>
+
+#include <fcntl.h>
+#include <pwd.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 using namespace std::literals;
 
@@ -36,14 +45,72 @@ namespace platf::vdisplay {
   }
 
   std::string state_file_path() {
+    // $XDG_RUNTIME_DIR is used only when it is an absolute path to a real directory (not a symlink),
+    // owned by us and not writable by group/others. Otherwise the state lives under $HOME.
+    // /tmp is never used: a predictable name there could be planted by another local user.
     const char *runtime = std::getenv("XDG_RUNTIME_DIR");
-    if (runtime != nullptr && *runtime != '\0') {
-      return std::string(runtime) + "/apollo-vdisplay.state";
+    if (runtime != nullptr && runtime[0] == '/') {
+      struct stat st {};
+      if (::lstat(runtime, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == getuid() && (st.st_mode & (S_IWGRP | S_IWOTH)) == 0) {
+        return std::string(runtime) + "/apollo-vdisplay.state";
+      }
     }
-    return "/tmp/apollo-vdisplay-" + std::to_string(getuid()) + ".state";
+
+    std::string home;
+    const char *home_env = std::getenv("HOME");
+    if (home_env != nullptr && home_env[0] == '/') {
+      home = home_env;
+    } else if (const struct passwd *entry = getpwuid(getuid()); entry != nullptr && entry->pw_dir != nullptr && entry->pw_dir[0] == '/') {
+      home = entry->pw_dir;
+    }
+    if (home.empty()) {
+      return {};
+    }
+
+    const std::filesystem::path dir = std::filesystem::path(home) / ".config" / "sunshine";
+    std::error_code ec;
+    if (std::filesystem::create_directories(dir, ec) && !ec) {
+      // Only a directory we just created gets 0700.
+      std::filesystem::permissions(dir, std::filesystem::perms::owner_all, ec);
+    }
+    return (dir / "apollo-vdisplay.state").string();
   }
 
   namespace {
+
+    /**
+     * @brief True if nothing exists at path (an empty path counts as missing). Does not follow symlinks.
+     */
+    bool state_file_missing(const std::string &path) {
+      struct stat st {};
+      return path.empty() || (::lstat(path.c_str(), &st) != 0 && errno == ENOENT);
+    }
+
+    /**
+     * @brief True only for a regular file (symlinks fail), owned by us, not group/other-writable.
+     */
+    bool state_file_trusted(const std::string &path) {
+      struct stat st {};
+      if (path.empty() || ::lstat(path.c_str(), &st) != 0) {
+        return false;
+      }
+      return S_ISREG(st.st_mode) && st.st_uid == getuid() && (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
+    }
+
+    bool write_all(int fd, const std::string &data) {
+      std::size_t done = 0;
+      while (done < data.size()) {
+        const ssize_t written = ::write(fd, data.data() + done, data.size() - done);
+        if (written < 0) {
+          if (errno == EINTR) {
+            continue;
+          }
+          return false;
+        }
+        done += static_cast<std::size_t>(written);
+      }
+      return true;
+    }
 
     std::string read_first_line(const std::string &path) {
       std::ifstream file(path);
@@ -60,28 +127,86 @@ namespace platf::vdisplay {
 
     std::vector<std::string> read_state() {
       std::vector<std::string> lines;
+      const auto path = state_file_path();
+      if (path.empty()) {
+        return lines;
+      }
+
+      // Open without following symlinks, then check the opened file itself: no check-then-open window.
+      const int fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+      if (fd < 0) {
+        if (errno != ENOENT) {
+          BOOST_LOG(warning) << "Ignoring untrusted virtual display state file "sv << path;
+        }
+        return lines;
+      }
+
+      struct stat st {};
+      if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != getuid() || (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+        ::close(fd);
+        BOOST_LOG(warning) << "Ignoring untrusted virtual display state file "sv << path;
+        return lines;
+      }
+
+      std::string content;
+      bool ok = true;
       try {
-        std::ifstream file(state_file_path());
-        std::string line;
-        while (std::getline(file, line)) {
-          if (!line.empty()) {
-            lines.push_back(line);
+        char buffer[4096];
+        while (true) {
+          const ssize_t n = ::read(fd, buffer, sizeof(buffer));
+          if (n < 0) {
+            if (errno == EINTR) {
+              continue;
+            }
+            ok = false;
+            break;
           }
+          if (n == 0) {
+            break;
+          }
+          content.append(buffer, static_cast<std::size_t>(n));
         }
       } catch (...) {
-        BOOST_LOG(warning) << "Virtual display: could not read the state file"sv;
+        ok = false;
+      }
+      ::close(fd);
+
+      if (!ok) {
+        BOOST_LOG(warning) << "Ignoring untrusted virtual display state file "sv << path;
+        return lines;
+      }
+
+      std::istringstream in(content);
+      std::string line;
+      while (std::getline(in, line)) {
+        if (!line.empty()) {
+          lines.push_back(line);
+        }
       }
       return lines;
     }
 
     void append_state(const std::string &line) {
       try {
-        std::ofstream file(state_file_path(), std::ios::app);
-        if (!file) {
+        const auto path = state_file_path();
+        if (path.empty()) {
+          return;
+        }
+        if (!state_file_missing(path) && !state_file_trusted(path)) {
+          BOOST_LOG(warning) << "Ignoring untrusted virtual display state file "sv << path;
+          return;
+        }
+        // O_NOFOLLOW: never write through a symlink. 0600 applies when the file is created.
+        const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (fd < 0) {
           BOOST_LOG(warning) << "Virtual display: could not open the state file for writing"sv;
           return;
         }
-        file << line << '\n';
+        const bool ok = write_all(fd, line + '\n');
+        ::close(fd);
+        if (!ok) {
+          BOOST_LOG(warning) << "Virtual display: could not write the state file"sv;
+        }
       } catch (...) {
         BOOST_LOG(warning) << "Virtual display: could not write the state file"sv;
       }
@@ -90,6 +215,14 @@ namespace platf::vdisplay {
     void remove_state(const std::string &line) {
       try {
         const auto path = state_file_path();
+        if (path.empty() || state_file_missing(path)) {
+          return;
+        }
+        if (!state_file_trusted(path)) {
+          BOOST_LOG(warning) << "Ignoring untrusted virtual display state file "sv << path;
+          return;
+        }
+
         std::vector<std::string> kept;
         for (const auto &entry : read_state()) {
           if (entry != line) {
@@ -97,19 +230,34 @@ namespace platf::vdisplay {
           }
         }
 
+        std::error_code ec;
         if (kept.empty()) {
-          std::error_code ec;
           std::filesystem::remove(path, ec);
           return;
         }
 
-        std::ofstream file(path, std::ios::trunc);
-        if (!file) {
+        // Rewrite a temporary file, then rename it over the original.
+        const std::string tmp = path + ".tmp";
+        const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (fd < 0) {
           BOOST_LOG(warning) << "Virtual display: could not rewrite the state file"sv;
           return;
         }
+        std::string data;
         for (const auto &entry : kept) {
-          file << entry << '\n';
+          data += entry + '\n';
+        }
+        const bool ok = write_all(fd, data);
+        ::close(fd);
+        if (!ok) {
+          ::unlink(tmp.c_str());
+          BOOST_LOG(warning) << "Virtual display: could not rewrite the state file"sv;
+          return;
+        }
+        std::filesystem::rename(tmp, path, ec);
+        if (ec) {
+          ::unlink(tmp.c_str());
+          BOOST_LOG(warning) << "Virtual display: could not rewrite the state file"sv;
         }
       } catch (...) {
         BOOST_LOG(warning) << "Virtual display: could not update the state file"sv;
@@ -254,6 +402,7 @@ namespace platf::vdisplay {
   }
 
   void cleanup_stale() {
+    const auto path = state_file_path();
     const auto lines = read_state();
     for (const auto &line : lines) {
       std::istringstream in(line);
@@ -268,6 +417,14 @@ namespace platf::vdisplay {
 
       std::string reason;
       if (kind == "kms") {
+        // These fields become sysfs paths and root helper arguments: accept only the exact shapes.
+        static const std::regex card_pattern("^card[0-9]{1,3}$");
+        static const std::regex connector_pattern("^[A-Za-z][A-Za-z0-9]*(-[A-Za-z])?-[0-9]{1,3}$");
+        if (!std::regex_match(first, card_pattern) || !std::regex_match(second, connector_pattern)) {
+          BOOST_LOG(warning) << "Virtual display: skipping invalid kms state line: "sv << line;
+          continue;
+        }
+
         kms::connector_t connector {};
         connector.card = first;
         connector.name = second;
@@ -278,6 +435,11 @@ namespace platf::vdisplay {
           BOOST_LOG(warning) << "Virtual display: could not clean up stale output "sv << first << '-' << second << ": "sv << reason;
         }
       } else if (kind == "headless") {
+        if (!compositor::valid_output_name(second)) {
+          BOOST_LOG(warning) << "Virtual display: skipping invalid headless state line: "sv << line;
+          continue;
+        }
+
         const auto desktop = compositor::detect();
         if (std::string(compositor::to_string(desktop)) == first) {
           if (compositor::remove_headless(desktop, second, reason)) {
@@ -293,8 +455,12 @@ namespace platf::vdisplay {
       }
     }
 
+    // Delete the state file only when it is ours; an untrusted one is left alone (read_state warned).
+    if (path.empty() || state_file_missing(path) || !state_file_trusted(path)) {
+      return;
+    }
     std::error_code ec;
-    std::filesystem::remove(state_file_path(), ec);
+    std::filesystem::remove(path, ec);
   }
 
 }  // namespace platf::vdisplay

@@ -77,8 +77,10 @@ namespace platf::vdisplay {
   void cleanup_stale();
 
   /**
-   * @brief "$XDG_RUNTIME_DIR/apollo-vdisplay.state", or "/tmp/apollo-vdisplay-<uid>.state" when
-   *        XDG_RUNTIME_DIR is unset.
+   * @brief State file path. "$XDG_RUNTIME_DIR/apollo-vdisplay.state" when that directory is private
+   *        (absolute, a real directory, owned by the user, not group/other-writable); otherwise
+   *        "~/.config/sunshine/apollo-vdisplay.state" (the directory is created if missing).
+   *        Empty string when no home directory can be found.
    */
   std::string state_file_path();
 
