@@ -17,7 +17,7 @@ Guía para cualquier agente de IA que trabaje en este repositorio.
 
 - **Todo** el desarrollo, los builds y las pruebas se hacen **solo dentro del contenedor Docker `apollo-dev`**.
 - **Nada se instala ni se compila en el host.**
-- Imagen `apollo-dev:base`: una sola capa, de unos 6.6 GB. Se generó aplanando el contenedor de desarrollo (`docker export` + `docker import`). La base original era `ubuntu:22.04`.
+- La imagen `apollo-dev:base` (una sola capa, unos 6.6 GB, base `ubuntu:22.04`) se borró al terminar el trabajo de la pantalla virtual (2026-12-18). Para volver a trabajar, recrear el contenedor desde cero (ver "Recrear el contenedor desde cero").
 
 ### Layout del contenedor
 
@@ -32,7 +32,54 @@ Guía para cualquier agente de IA que trabaje en este repositorio.
 
 El árbol `/build/apollo` ya no existe. Las listas de apt se borran para ahorrar disco: el script de build instala los paquetes que falten con `apt-get update` previo.
 
-### Crear el contenedor
+### Recrear el contenedor desde cero
+
+Son los pasos que se usaron el 2026-12-18. No se volvieron a correr de punta a punta en una sola pasada: revisar cada paso al repetirlo.
+
+```bash
+# 1. Contenedor base, con --init y los mismos montajes
+docker run -d --init --name apollo-dev -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) \
+  -v <repo>:/src:ro -v <repo>/bins:/out ubuntu:22.04 sleep infinity
+docker exec -it apollo-dev bash   # el resto se corre adentro
+
+# 2. Herramientas mínimas y repo con submódulos
+apt-get update && apt-get install -y git ca-certificates wget python3
+git config --global --add safe.directory '*'
+git clone --recurse-submodules /src /work/apollo
+
+# 3. Dependencias, Node y CUDA (linux_build.sh instala CUDA en build/cuda)
+cd /work/apollo
+export BRANCH=master BUILD_VERSION="" COMMIT=$(git rev-parse --short HEAD)
+bash scripts/linux_build.sh --step=deps --appimage-build --skip-cleanup --skip-package \
+  --ubuntu-test-repo --sudo-off --publisher-name= --publisher-website= --publisher-issue-url=
+
+# 4. CUDA a /opt/cuda, recortado a lo que necesita nvcc
+mv build/cuda /opt/cuda && ln -s /opt/cuda build/cuda
+cd /opt/cuda && rm -rf compute-sanitizer extras gds gds-* libnvvp nsight-compute-* \
+  nsight-systems-* nsightee_plugins share src tools DOCS
+cd targets/x86_64-linux/lib && rm -f libcublas* libcufft* libcurand* libcusolver* \
+  libcusparse* libnpp* libnvjpeg* libnvblas* libnvrtc* libnvJitLink* libnvfatbin* \
+  libcufile* libcuinj64* libaccinj64* libnvptxcompiler* libmetis*
+
+# 5. Script de build
+mkdir -p /opt/apollo-tools
+ln -sfn /work/apollo/scripts/apollo-dev-build.sh /opt/apollo-tools/build.sh
+
+# 6. Build y AppImage
+/opt/apollo-tools/build.sh libva
+/opt/apollo-tools/build.sh cmake     # la validación falla (URL muerta en metainfo.xml); el configure funciona
+/opt/apollo-tools/build.sh build
+/opt/apollo-tools/build.sh package
+
+# 7. Limpieza, para ahorrar disco
+apt-get clean && rm -rf /var/lib/apt/lists/* /root/.npm
+```
+
+Después, si se quiere una imagen chica, aplanar como se explica en "Disco".
+
+### Arrancar el contenedor desde `apollo-dev:base`
+
+Solo si la imagen existe (por ejemplo, después de aplanar).
 
 ```bash
 docker run -d --init --name apollo-dev -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v <repo>:/src:ro -v <repo>/bins:/out apollo-dev:base sleep infinity
