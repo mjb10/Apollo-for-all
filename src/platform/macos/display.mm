@@ -8,6 +8,7 @@
 #include "src/platform/common.h"
 #include "src/platform/macos/av_img_t.h"
 #include "src/platform/macos/capture_retry.h"
+#include "src/platform/macos/hdr.h"
 #include "src/platform/macos/misc.h"
 #include "src/platform/macos/nv12_zero_device.h"
 #include "src/platform/macos/power.h"
@@ -48,16 +49,101 @@ namespace platf {
     }
 
     /**
+     * @brief Wrap a pixel buffer in a sample buffer that has the timing of another sample buffer.
+     *
+     * @param pixel_buffer Pixel buffer to wrap. It is retained, not consumed.
+     * @param timing_source Sample buffer whose timing is copied. It is not consumed.
+     * @return The new sample buffer, which the caller releases; `nullptr` if anything fails.
+     */
+    CMSampleBufferRef wrap_pixel_buffer(CVPixelBufferRef pixel_buffer, CMSampleBufferRef timing_source) CF_RETURNS_RETAINED {
+      CMSampleTimingInfo timing = {kCMTimeInvalid, kCMTimeInvalid, kCMTimeInvalid};
+      if (CMSampleBufferGetSampleTimingInfo(timing_source, 0, &timing) != noErr) {
+        timing = {kCMTimeInvalid, kCMTimeInvalid, kCMTimeInvalid};
+      }
+
+      CMVideoFormatDescriptionRef format_desc = nullptr;
+      auto status = CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixel_buffer, &format_desc);
+      if (status != noErr || !format_desc) {
+        BOOST_LOG(error) << "Failed to create format description for converted frame"sv;
+        return nullptr;
+      }
+
+      CMSampleBufferRef sample_buffer = nullptr;
+      status = CMSampleBufferCreateReadyWithImageBuffer(kCFAllocatorDefault, pixel_buffer, format_desc, &timing, &sample_buffer);
+      CFRelease(format_desc);
+
+      if (status != noErr || !sample_buffer) {
+        BOOST_LOG(error) << "Failed to create sample buffer for converted frame"sv;
+        return nullptr;
+      }
+      return sample_buffer;
+    }
+
+    /**
+     * @brief Describe the format of a pixel buffer for the log: FourCC and the color attachments.
+     *
+     * @param pixel_buffer Pixel buffer to describe. It is not consumed.
+     * @return Text such as `x420, primaries ITU_R_2020, transfer SMPTE_ST_2084_PQ, matrix ITU_R_2020`. Missing values are "none".
+     */
+    std::string describe_pixel_buffer(CVPixelBufferRef pixel_buffer) {
+      const auto format = CVPixelBufferGetPixelFormatType(pixel_buffer);
+      std::string text {static_cast<char>(format >> 24), static_cast<char>(format >> 16), static_cast<char>(format >> 8), static_cast<char>(format)};
+
+      auto attachment_text = [pixel_buffer](CFStringRef key) {
+        std::string result = "none";
+        CFTypeRef value = CVBufferCopyAttachment(pixel_buffer, key, nullptr);
+        if (value && CFGetTypeID(value) == CFStringGetTypeID()) {
+          char buffer[256];
+          if (CFStringGetCString(static_cast<CFStringRef>(value), buffer, sizeof(buffer), kCFStringEncodingUTF8)) {
+            result = buffer;
+          }
+        }
+        if (value) {
+          CFRelease(value);
+        }
+        return result;
+      };
+
+      text += ", primaries " + attachment_text(kCVImageBufferColorPrimariesKey);
+      text += ", transfer " + attachment_text(kCVImageBufferTransferFunctionKey);
+      text += ", matrix " + attachment_text(kCVImageBufferYCbCrMatrixKey);
+      return text;
+    }
+
+    /**
      * @brief Wrap a frame from ScreenCaptureKit into the image object used by the encoder.
+     *
+     * If a converter is given and the frame is not BT.2100 PQ yet, the frame is converted first.
+     * If the conversion fails, the original frame is sent: wrong colors are better than no image.
      *
      * @param sample_buffer Sample buffer to take. It is retained, not consumed.
      * @param img Image object to populate.
+     * @param converter Converter to BT.2100 PQ, or nullptr when no conversion is needed.
      * @return `true` when the sample buffer contained a usable pixel buffer.
      */
-    bool process_frame(CMSampleBufferRef sample_buffer, img_t *img) {
+    bool process_frame(CMSampleBufferRef sample_buffer, img_t *img, hdr::converter_t *converter) {
       auto pixel_buffer = CMSampleBufferGetImageBuffer(sample_buffer);
       if (!pixel_buffer) {
         return false;
+      }
+
+      CMSampleBufferRef converted_sample = nullptr;
+      auto release_converted = util::fail_guard([&converted_sample]() {
+        if (converted_sample) {
+          CFRelease(converted_sample);
+        }
+      });
+      if (converter && !hdr::is_bt2100_pq(pixel_buffer)) {
+        CVPixelBufferRef converted = converter->convert(pixel_buffer);
+        if (converted) {
+          converted_sample = wrap_pixel_buffer(converted, sample_buffer);
+          CVPixelBufferRelease(converted);
+        }
+        // If the conversion failed, the original frame is sent: wrong colors are better than no image. The converter logs the error.
+        if (converted_sample) {
+          sample_buffer = converted_sample;
+          pixel_buffer = CMSampleBufferGetImageBuffer(sample_buffer);
+        }
       }
 
       auto new_sample_buffer = std::make_shared<av_sample_buf_t>(sample_buffer);
@@ -157,7 +243,7 @@ namespace platf {
         return 1;
       }
 
-      auto ret = process_frame(sample_buffer, img) ? 0 : 1;
+      auto ret = process_frame(sample_buffer, img, nullptr) ? 0 : 1;
       CFRelease(sample_buffer);
       CVPixelBufferRelease(pixel_buffer);
 
@@ -173,6 +259,10 @@ namespace platf {
     // Display name from the configuration, and the framerate. Both are used by open().
     std::string configured_name;
     int framerate {};
+    int dynamic_range {};  // Dynamic range asked by the client: 0 is SDR.
+    bool hdr_capture {};  // Whether this capture is HDR. Decided once, in open().
+    hdr::converter_t hdr_converter;  // Converts frames that macOS does not deliver as BT.2100 PQ.
+    bool hdr_format_logged {};
 
     ~av_display_t() override {
       [sc_capture stopCapture];
@@ -231,11 +321,43 @@ namespace platf {
         return false;
       }
 
+      if (dynamic_range > 0) {
+        if (@available(macOS 15.0, *)) {
+          hdr_capture = hdr::display_supports_hdr(display_id);
+          BOOST_LOG(info) << "HDR capture of display "sv << display_id << (hdr_capture ? ": on"sv : ": off, the display cannot show HDR"sv);
+        } else {
+          BOOST_LOG(info) << "HDR capture needs macOS 15 or later"sv;
+        }
+      }
+      sc_capture.hdr = hdr_capture;
+
       width = sc_capture.frameWidth;
       height = sc_capture.frameHeight;
       // We also need set env_width and env_height for absolute mouse coordinates
       env_width = width;
       env_height = height;
+      return true;
+    }
+
+    /**
+     * @brief Whether this capture delivers HDR frames.
+     * @return true if the capture is HDR.
+     */
+    bool is_hdr() override {
+      return hdr_capture;
+    }
+
+    /**
+     * @brief Metadata for the client. Zeroed and false when the capture is SDR.
+     * @param metadata Structure that receives the values.
+     * @return true if the metadata is for an HDR stream.
+     */
+    bool get_hdr_metadata(SS_HDR_METADATA &metadata) override {
+      if (!hdr_capture) {
+        std::memset(&metadata, 0, sizeof(metadata));
+        return false;
+      }
+      hdr::fill_metadata(metadata);
       return true;
     }
 
@@ -312,7 +434,13 @@ namespace platf {
           if (!pull_free_image_cb(img)) {
             return capture_e::ok;
           }
-          if (!process_frame(sample_buffer, img.get())) {
+          if (hdr_capture && !hdr_format_logged) {
+            if (auto captured = CMSampleBufferGetImageBuffer(sample_buffer)) {
+              BOOST_LOG(info) << "HDR capture delivers "sv << describe_pixel_buffer(captured) << (hdr::is_bt2100_pq(captured) ? "; converted to BT.2100 PQ: no"sv : "; converted to BT.2100 PQ: yes"sv);
+              hdr_format_logged = true;
+            }
+          }
+          if (!process_frame(sample_buffer, img.get(), hdr_capture ? &hdr_converter : nullptr)) {
             continue;
           }
           if (!push_captured_image_cb(std::move(img), true)) {
@@ -383,6 +511,7 @@ namespace platf {
     auto display = std::make_shared<av_display_t>();
     display->configured_name = display_name;
     display->framerate = config.framerate;
+    display->dynamic_range = config.dynamicRange;
 
     if (!display->open()) {
       BOOST_LOG(error) << "Video setup failed."sv;
