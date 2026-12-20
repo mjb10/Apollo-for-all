@@ -201,7 +201,7 @@ Apple Silicon (arm64) only. See **bins/** folder and open `Apollo-macos-arm64.dm
 
 The `.dmg` in **bins/** targets the macOS version it was built on (15.8), so it needs macOS 15.8 or newer. Build it yourself to target your own version.
 
-The app has an ad-hoc signature and is not notarized. If macOS refuses to open it, run:
+The app is signed with a self-signed certificate and is not notarized. If macOS refuses to open it, run:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Apollo.app
@@ -209,7 +209,7 @@ xattr -dr com.apple.quarantine /Applications/Apollo.app
 
 Apollo runs in the background, without a Dock icon. Open the web UI at https://localhost:47990 and grant Apollo **Screen Recording** and **Accessibility** in System Settings > Privacy & Security.
 
-Leave **Audio Sink** empty to stream the system audio, no driver needed. macOS asks for the **System Audio Recording** permission the first time Apollo starts, and without it the stream is silent. The Mac is muted while streaming unless the client also plays audio on the host. Because the app is signed ad-hoc, macOS may ask for the permissions again after installing a new build.
+Leave **Audio Sink** empty to stream the system audio, no driver needed. macOS asks for the **System Audio Recording** permission the first time Apollo starts, and without it the stream is silent. The Mac is muted while streaming unless the client also plays audio on the host. If you build it yourself, run `scripts/macos_build.sh cert` once before `package`: macOS ties the permissions to the signature, so a stable certificate keeps them across builds.
 
 When there is no real display to stream (lid closed and no other monitor), the app creates a virtual display with the client's resolution and refresh rate, and no driver is needed. With the lid open, it streams your real desktop. It switches by itself if you open or close the lid while streaming. You can turn this off in Configuration > Audio/Video with **Automatic Virtual Display (macOS)**.
 

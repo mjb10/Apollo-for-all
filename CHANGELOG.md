@@ -12,8 +12,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - Captura por nombre de salida (por ejemplo `HDMI-A-1`) en wlgrab, kmsgrab, x11grab y `video.cpp`.
 - Script `scripts/apollo-dev-build.sh` (build, tests y empaquetado del AppImage dentro del contenedor).
 - Build del AppImage dentro de un contenedor Docker (`apollo-dev`, imagen `apollo-dev:base`, que se arranca con `--init`; la base original era `ubuntu:22.04`).
-- Build de macOS (Apple Silicon) y `.dmg`: `scripts/macos_build.sh` (modos `env`, `submodules`, `cmake`, `build`, `package` y `all`). Las dependencias van en un entorno conda-forge dentro de `.cache/` (miniupnpc se compila desde fuente), y no se instala nada fuera del repo.
-- `bins/Apollo-macos-arm64.dmg`: `Apollo.app` con firma ad-hoc y sus dylibs dentro del bundle. Se instala en `/Applications`.
+- Build de macOS (Apple Silicon) y `.dmg`: `scripts/macos_build.sh` (modos `cert`, `env`, `submodules`, `cmake`, `build`, `package` y `all`). Las dependencias van en un entorno conda-forge dentro de `.cache/` (miniupnpc se compila desde fuente), y no se instala nada fuera del repo.
+- `bins/Apollo-macos-arm64.dmg`: `Apollo.app` firmado con un certificado local y sus dylibs dentro del bundle. Se instala en `/Applications`.
+- macOS: `scripts/macos_build.sh cert` crea un certificado de firma local, para que los permisos de macOS se conserven entre versiones.
 - macOS: captura del audio del sistema sin driver, con Core Audio process taps (macOS 14.2 o posterior). Se usa cuando `audio_sink` está vacío. Portada de LizardByte/Sunshine#4209 y #6213.
 - `scripts/macos_build.sh test [filtro]`: compila y corre los tests en macOS.
 - macOS: pantalla virtual con la resolución y la frecuencia del cliente, sin driver (opción `macos_virtual_display`, activada por defecto). Solo se crea cuando no hay una pantalla real para transmitir (tapa cerrada y ningún otro monitor). Con la tapa abierta se transmite el escritorio real, y Apollo cambia solo si la tapa se abre o cierra durante el stream.
@@ -27,6 +28,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - `.cache/` queda ignorada por `.gitignore`.
 - macOS: la cola entre la captura de audio y el encoder pasa de 30 a 50 paquetes, para que un atraso de la captura no descarte audio. En Linux y Windows no cambia.
 - macOS: la página de inicio ya no busca ni ofrece versiones nuevas del Apollo original, que no tienen build de macOS.
+- macOS: la captura de pantalla usa ScreenCaptureKit en lugar de AVFoundation. Adaptada de LizardByte/Sunshine#5511, #6160 y #6214.
 
 ### Corregido
 
@@ -38,6 +40,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - macOS: `misc.mm` usa `boost::process::v1` (Boost 1.89), y `input.cpp` ya no usa un array de largo variable.
 - macOS: las advertencias de variables y capturas sin usar que solo da clang en el código compartido ya no cortan el build (se ajusta en `cmake/compile_definitions/macos.cmake`).
 - macOS: la lista de pantallas ya no tira abajo el proceso si aparece una pantalla que todavía no tiene nombre.
+- macOS: al cerrar la tapa durante un stream, la pantalla virtual se creaba pero no se podía capturar, y la conexión se cortaba. La captura ya no depende de OpenGL. Falta confirmarlo con la tapa real.
+- macOS: el cursor podía desaparecer del stream aunque se viera en la Mac.
 - macOS: si macOS no entregaba imágenes, la captura esperaba para siempre y Apollo quedaba trabado. Ahora reintenta y, si no hay caso, da un error.
 - macOS: Apollo ya no pide el permiso para leer el Escritorio, porque no busca archivos en la carpeta de compilación.
 - macOS: la segunda pantalla virtual de una misma ejecución podía no aparecer si el ícono de la barra de menú estaba desactivado. Apollo ahora atiende siempre los eventos de macOS.

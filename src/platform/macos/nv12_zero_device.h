@@ -13,13 +13,13 @@ namespace platf {
   void free_frame(AVFrame *frame);
 
   class nv12_zero_device: public avcodec_encode_device_t {
-    // display holds a pointer to an av_video object. Since the namespaces of AVFoundation
+    // display holds a pointer to an SCCapture object. Since the namespaces of Objective C
     // and FFMPEG collide, we need this opaque pointer and cannot use the definition
     void *display;
 
   public:
-    // this function is used to set the resolution on an av_video object that we cannot
-    // call directly because of namespace collisions between AVFoundation and FFMPEG
+    // this function is used to set the resolution on an SCCapture object that we cannot
+    // call directly because of namespace collisions between Objective C and FFMPEG
     using resolution_fn_t = std::function<void(void *display, int width, int height)>;
     resolution_fn_t resolution_fn;
     using pixel_format_fn_t = std::function<void(void *display, int pixelFormat)>;

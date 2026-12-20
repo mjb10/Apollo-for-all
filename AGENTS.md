@@ -19,7 +19,7 @@ Guía para cualquier agente de IA que trabaje en este repositorio.
 - **Nada se instala ni se compila en el host.**
 - La imagen `apollo-dev:base` (una sola capa, unos 6.6 GB, base `ubuntu:22.04`) se borró al terminar el trabajo de la pantalla virtual (2026-12-18). Para volver a trabajar, recrear el contenedor desde cero (ver "Recrear el contenedor desde cero").
 
-**Excepción: macOS.** Un binario de macOS no se puede compilar en Docker, porque los contenedores son Linux. El build de macOS corre en el host con `scripts/macos_build.sh`, que no instala nada fuera del repo: todas las dependencias van en `.cache/` (ver "Build de macOS (.dmg)").
+**Excepción: macOS.** Un binario de macOS no se puede compilar en Docker, porque los contenedores son Linux. El build de macOS corre en el host con `scripts/macos_build.sh`, que no instala nada fuera del repo: todas las dependencias van en `.cache/` (ver "Build de macOS (.dmg)"). La única excepción es el certificado de firma: se crea una sola vez y vive fuera del repo.
 
 ### Layout del contenedor
 
@@ -125,16 +125,19 @@ linuxdeploy nunca se ejecuta como AppImage: el host (NixOS) registra los AppImag
 Solo Apple Silicon (arm64). Alcanza con las Command Line Tools, sin Xcode. Todo lo hace `scripts/macos_build.sh`:
 
 ```bash
+scripts/macos_build.sh cert        # una sola vez: crea el certificado de firma local
 scripts/macos_build.sh env         # micromamba + entorno conda-forge + miniupnpc, en .cache/
 scripts/macos_build.sh submodules
 scripts/macos_build.sh cmake
 scripts/macos_build.sh build
-scripts/macos_build.sh package     # Apollo.app firmado ad-hoc y bins/Apollo-macos-arm64.dmg
-scripts/macos_build.sh all         # los cinco pasos en orden
+scripts/macos_build.sh package     # Apollo.app firmado y bins/Apollo-macos-arm64.dmg
+scripts/macos_build.sh all         # los cinco pasos en orden (no incluye `cert`)
 scripts/macos_build.sh test        # compila y corre los tests; acepta un filtro de GoogleTest
 ```
 
-Variables: `APOLLO_CACHE_DIR` (por defecto `<repo>/.cache`) y `APOLLO_OUT_DIR` (por defecto `<repo>/bins`). Para compilar desde un clone (por ejemplo `.ramas/build-macos`), pasar `APOLLO_CACHE_DIR=<repo principal>/.cache`, así se reutiliza el entorno.
+`cert` no forma parte de `all`. Se corre una vez antes de `package`.
+
+Variables: `APOLLO_CACHE_DIR` (por defecto `<repo>/.cache`), `APOLLO_OUT_DIR` (por defecto `<repo>/bins`) y `APOLLO_SIGN_DIR` (por defecto `~/Library/Application Support/Apollo-for-all/signing`). Para compilar desde un clone (por ejemplo `.ramas/build-macos`), pasar `APOLLO_CACHE_DIR=<repo principal>/.cache`, así se reutiliza el entorno.
 
 | Ruta | Qué es |
 |---|---|
@@ -154,6 +157,7 @@ Decisiones y por qué:
 - **Dylibs**: `package` copia a `Contents/Frameworks` las dylibs que no son del sistema y reescribe las referencias a `@executable_path/../Frameworks`. La libc++ siempre es la del sistema.
 - **Versión mínima**: el binario apunta a la versión de macOS de la máquina de build, y `LSMinimumSystemVersion` sale de `CMAKE_OSX_DEPLOYMENT_TARGET`.
 - Correr el binario (incluso `--version`) crea `~/.config/sunshine/`. En pruebas automáticas, usar solo `--help`.
+- **Firma**: macOS ata los permisos a la firma. Una firma ad-hoc cambia en cada build y obliga a dar los permisos de nuevo. Con el certificado local, el requisito es siempre `identifier "io.github.apollo-for-all.apollo" and certificate leaf = H"..."`, así que los permisos se conservan entre versiones. El certificado es autofirmado, vence en diciembre de 2036, no está marcado como confiable y no sirve para distribuir la app. Está en un llavero aparte, que solo se agrega a la lista de búsqueda mientras se firma. Si el certificado no existe, `package` firma ad-hoc. No leer, copiar ni commitear esa carpeta: tiene la clave privada. Si se borra, hay que crear otro y volver a dar los permisos.
 
 Audio en macOS:
 
@@ -161,6 +165,15 @@ Audio en macOS:
 - El código sale de Sunshine (#4209, #6213). Conviene mantenerlo parecido para traer arreglos futuros.
 - Si falta el permiso, Core Audio no da error: entrega silencio.
 - `APOLLO_PUBLIC_AUDIO_TAP=1` hace visible el tap en Configuración de Audio MIDI, para depurar.
+
+Captura de pantalla en macOS:
+
+- Usa ScreenCaptureKit (`src/platform/macos/sc_capture.{h,mm}`), adaptado de Sunshine (#5511, #6160, #6214). Conviene mantenerlo parecido para traer arreglos futuros.
+- `AVCaptureScreenInput` se quitó: necesita un contexto OpenGL, que macOS no dio para una pantalla virtual con la tapa cerrada, y no vuelve a mostrar el cursor después de que una app lo oculta (LizardByte/Sunshine#3433).
+- Con la pantalla quieta no llegan cuadros. `capture()` repite el último cada 16 ms.
+- Toda espera a macOS tiene un límite. Si la captura falla durante 10 s seguidos, termina el stream (`capture_retry.h`).
+- En macOS la captura y la codificación corren en el mismo hilo (`encode_run_sync` en `src/video.cpp`).
+- Sin el permiso de grabación de pantalla, Apollo arranca con "Unable to find display or encoder during startup" y el cliente recibe el error 503. Si la app figura activada y aun así falla, el permiso quedó atado a otra firma: `tccutil reset All io.github.apollo-for-all.apollo` y volver a darlo.
 
 ## Flujo de subagentes y clones
 
@@ -225,7 +238,7 @@ Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_cli
 
 - Regla de decisión en `detail::wants_virtual`: con la tapa abierta nunca se crea la pantalla virtual. Con la tapa cerrada, solo si no hay otro monitor. En una Mac sin tapa, solo si no hay ningún monitor.
 - La decide un hilo propio, no el stream. Así el escritorio real vuelve aunque el stream se trabe.
-- `active_display()` se publica recién cuando la pantalla se puede capturar. macOS tarda entre 12 y 28 ms después de crearla o reordenarla. Si la captura empieza antes, falla con `CGLChoosePixelFormat() returned NULL`.
+- `active_display()` se publica cuando la pantalla está conectada y con su modo. La captura espera hasta 3 s a que ScreenCaptureKit la ofrezca.
 - macOS actualiza la lista de pantallas de un proceso solo si su hilo principal atiende eventos de AppKit. Si no, la segunda pantalla virtual no aparece en `CGGetOnlineDisplayList`, aunque otros procesos la vean. Por eso `mainThreadLoop` llama siempre a `platf::ui::process_events()`, y un programa de prueba tiene que hacer lo mismo.
 - El orden al quitarla importa: primero se quita la pantalla y después se suelta el pedido de no dormir.
 - `src/platform/macos/power.{h,mm}` maneja la tapa y el sueño, y el proceso guardián (`--lid-guardian`) restaura el sueño normal si Apollo se cae.
@@ -238,7 +251,7 @@ Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_cli
 - Los tests unitarios cubren solo las funciones puras, porque crear una pantalla cambia el escritorio de quien los corre.
 - Después de aplicar un modo hay que verificarlo: macOS puede elegir otro (con 3840x2160 sin Retina eligió 1920x1080). Por eso `create` comprueba los píxeles y, si no coinciden, elige el modo de forma explícita.
 - `CGDisplayIsOnline` devuelve -1, y no 0, para un ID que no existe. Para saber si una pantalla sigue ahí hay que mirar `CGGetOnlineDisplayList`.
-- Para pruebas reales con una app suelta que necesita el permiso de grabación de pantalla, ponerla en `.cache/` y no en `/tmp`: macOS no reconoce las apps en carpetas temporales y Ajustes no puede guardarles el permiso. Recompilarla cambia la firma ad-hoc, y hay que volver a dar el permiso.
+- Para pruebas reales con una app suelta que necesita el permiso de grabación de pantalla, ponerla en `.cache/` y no en `/tmp`: macOS no reconoce las apps en carpetas temporales y Ajustes no puede guardarles el permiso. Esas apps de prueba se firman ad-hoc: recompilarlas cambia la firma, y hay que volver a dar el permiso.
 - Revisión al arrancar (`check`, llamada desde `src/main.cpp`): crea la pantalla de prueba solo si cambió la versión de compilación de macOS respecto de la guardada en `~/.config/sunshine/macos_vdisplay_check` (borrar ese archivo fuerza la prueba). El estado llega a la web en `macosVdisplayStatus` de `/api/config` y `config.html` lo borra antes de guardar. Una falla al crear la pantalla, en la prueba o en un stream, borra ese archivo, y el próximo arranque vuelve a probar.
 
 ## Secretos

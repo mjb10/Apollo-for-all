@@ -7,18 +7,20 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/platform/macos/av_img_t.h"
-#include "src/platform/macos/av_video.h"
+#include "src/platform/macos/capture_retry.h"
 #include "src/platform/macos/misc.h"
 #include "src/platform/macos/nv12_zero_device.h"
 #include "src/platform/macos/power.h"
+#import "src/platform/macos/sc_capture.h"
 #include "src/platform/macos/virtual_display/virtual_display.h"
+#include "src/utility.h"
 
 // standard includes
-#include <atomic>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 
@@ -33,53 +35,159 @@ namespace platf {
   using namespace std::literals;
 
   namespace {
-    // Time limits, so a macOS capture that never delivers an image cannot hang Apollo.
-    constexpr auto dummy_img_total_timeout = 3s;      // all attempts of dummy_img(), encoder probe
-    constexpr auto dummy_img_stream_timeout = 8s;     // all attempts of dummy_img(), while streaming
-    constexpr auto dummy_img_attempt_timeout = 1s;    // one attempt of dummy_img()
-    constexpr auto dummy_img_poll_step = 20ms;        // wait step inside one attempt
-    constexpr auto dummy_img_retry_delay = 100ms;     // pause between attempts
-    constexpr auto capture_poll_step = 100ms;         // wait step inside capture()
+    constexpr auto capture_poll_step = 16ms;          // wait step inside capture(); a still screen repeats its last image at this pace
     constexpr auto capture_first_frame_timeout = 3s;  // no frame after this long: reinit
+    constexpr auto capture_retry_delay = 200ms;       // pause before rebuilding a failed capture
     constexpr auto display_wake_timeout = 3s;         // a sleeping display is woken up this long
     constexpr auto display_wake_poll_step = 50ms;     // check the sleep state this often while waking
+    capture_retry_t capture_retry;                    // Outlives the display, which is rebuilt after each failure.
 
     // dispatch_time() takes nanoseconds.
     dispatch_time_t dispatch_delay_from_now(std::chrono::nanoseconds delay) {
       return dispatch_time(DISPATCH_TIME_NOW, delay.count());
     }
+
+    /**
+     * @brief Wrap a frame from ScreenCaptureKit into the image object used by the encoder.
+     *
+     * @param sample_buffer Sample buffer to take. It is retained, not consumed.
+     * @param img Image object to populate.
+     * @return `true` when the sample buffer contained a usable pixel buffer.
+     */
+    bool process_frame(CMSampleBufferRef sample_buffer, img_t *img) {
+      auto pixel_buffer = CMSampleBufferGetImageBuffer(sample_buffer);
+      if (!pixel_buffer) {
+        return false;
+      }
+
+      auto new_sample_buffer = std::make_shared<av_sample_buf_t>(sample_buffer);
+      auto new_pixel_buffer = std::make_shared<av_pixel_buf_t>(new_sample_buffer->buf);
+
+      auto av_img = (av_img_t *) img;
+
+      auto old_data_retainer = std::make_shared<temp_retain_av_img_t>(
+        av_img->sample_buffer,
+        av_img->pixel_buffer,
+        img->data
+      );
+
+      av_img->sample_buffer = new_sample_buffer;
+      av_img->pixel_buffer = new_pixel_buffer;
+      img->data = new_pixel_buffer->data();
+
+      img->width = (int) CVPixelBufferGetWidth(new_pixel_buffer->buf);
+      img->height = (int) CVPixelBufferGetHeight(new_pixel_buffer->buf);
+      img->row_pitch = CVPixelBufferIsPlanar(new_pixel_buffer->buf) ?
+                         (int) CVPixelBufferGetBytesPerRowOfPlane(new_pixel_buffer->buf, 0) :
+                         (int) CVPixelBufferGetBytesPerRow(new_pixel_buffer->buf);
+      img->pixel_pitch = img->row_pitch / img->width;
+
+      old_data_retainer = nullptr;
+      return true;
+    }
+
+    // Fills an image with black. Zeros would be green in the YCbCr formats.
+    void fill_black(CVPixelBufferRef pixel_buffer) {
+      CVPixelBufferLockBaseAddress(pixel_buffer, 0);
+      const auto format = CVPixelBufferGetPixelFormatType(pixel_buffer);
+      if (CVPixelBufferIsPlanar(pixel_buffer)) {
+        for (std::size_t plane = 0; plane < CVPixelBufferGetPlaneCount(pixel_buffer); ++plane) {
+          auto *base = CVPixelBufferGetBaseAddressOfPlane(pixel_buffer, plane);
+          const auto bytes = CVPixelBufferGetBytesPerRowOfPlane(pixel_buffer, plane) * CVPixelBufferGetHeightOfPlane(pixel_buffer, plane);
+          if (format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange) {
+            // Each 10-bit sample is stored in the high bits of a 16-bit word.
+            std::fill_n(static_cast<std::uint16_t *>(base), bytes / sizeof(std::uint16_t), static_cast<std::uint16_t>((plane == 0 ? 64 : 512) << 6));
+          } else {
+            std::memset(base, plane == 0 ? 16 : 128, bytes);
+          }
+        }
+      } else {
+        std::memset(CVPixelBufferGetBaseAddress(pixel_buffer), 0, CVPixelBufferGetBytesPerRow(pixel_buffer) * CVPixelBufferGetHeight(pixel_buffer));
+      }
+      CVPixelBufferUnlockBaseAddress(pixel_buffer, 0);
+    }
+
+    /**
+     * @brief Synthesize a blank frame for a capture that only delivers frames when the screen changes.
+     *
+     * @param img Image object to populate.
+     * @param width Frame width in pixels.
+     * @param height Frame height in pixels.
+     * @param pixel_format Pixel format of the synthesized frame.
+     * @return 0 on success; nonzero on failure.
+     */
+    int make_dummy_img(img_t *img, int width, int height, OSType pixel_format) {
+      CVPixelBufferRef pixel_buffer = nullptr;
+      NSDictionary *attrs = @{
+        (NSString *) kCVPixelBufferIOSurfacePropertiesKey: @ {},
+      };
+
+      auto status = CVPixelBufferCreate(
+        kCFAllocatorDefault,
+        width,
+        height,
+        pixel_format,
+        (__bridge CFDictionaryRef) attrs,
+        &pixel_buffer
+      );
+
+      if (status != kCVReturnSuccess || !pixel_buffer) {
+        BOOST_LOG(error) << "Dummy image: failed to create pixel buffer"sv;
+        return 1;
+      }
+
+      fill_black(pixel_buffer);
+
+      CMVideoFormatDescriptionRef format_desc = nullptr;
+      status = CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixel_buffer, &format_desc);
+      if (status != noErr || !format_desc) {
+        CVPixelBufferRelease(pixel_buffer);
+        BOOST_LOG(error) << "Dummy image: failed to create format description"sv;
+        return 1;
+      }
+
+      CMSampleTimingInfo timing = {kCMTimeInvalid, kCMTimeInvalid, kCMTimeInvalid};
+      CMSampleBufferRef sample_buffer = nullptr;
+      status = CMSampleBufferCreateForImageBuffer(kCFAllocatorDefault, pixel_buffer, YES, nullptr, nullptr, format_desc, &timing, &sample_buffer);
+      CFRelease(format_desc);
+
+      if (status != noErr || !sample_buffer) {
+        CVPixelBufferRelease(pixel_buffer);
+        BOOST_LOG(error) << "Dummy image: failed to create sample buffer"sv;
+        return 1;
+      }
+
+      auto ret = process_frame(sample_buffer, img) ? 0 : 1;
+      CFRelease(sample_buffer);
+      CVPixelBufferRelease(pixel_buffer);
+
+      return ret;
+    }
   }  // namespace
 
   struct av_display_t: public display_t {
-    AVVideo *av_capture {};
+    SCCapture *sc_capture {};
     CGDirectDisplayID display_id {};
     // Virtual display active when this capture was opened; 0 if there is none.
     std::uint32_t virtual_id {};
-    // Display name from the configuration, and the framerate, kept so open() can run again.
+    // Display name from the configuration, and the framerate. Both are used by open().
     std::string configured_name;
     int framerate {};
-    // Set once an encode device points at av_capture. From then on av_capture cannot be replaced.
-    bool device_created {false};
-    // Serializes the frame callback with the empty-image push in capture().
-    std::mutex callback_mutex;
-    // Set by the frame callback when a real frame arrives.
-    std::atomic<bool> got_frame {false};
-    // Number of real frames received; capture() compares it to know whether the screen moves.
-    std::atomic<std::uint32_t> frames {0};
 
     ~av_display_t() override {
-      [av_capture release];
+      [sc_capture stopCapture];
+      [sc_capture release];
     }
 
     /**
      * Opens the display to stream: the virtual one if it is active, else the configured one, else the main one.
-     * dummy_img() calls it again while no encode device exists yet, so the stream can follow a display change.
+     * Called once, by display(). After a failed capture a new av_display_t is created instead.
      * @return false if the display could not be opened.
      */
     bool open() {
       // Decide now whether a virtual display is needed. Does nothing unless a stream is running.
       vdisplay::refresh();
-      // Read after refresh(): the virtual display is only published once it can be captured.
+      // Read after refresh(): the virtual display is only published once it is ready.
       virtual_id = vdisplay::active_display();
 
       // Default to main display
@@ -89,7 +197,7 @@ namespace platf {
       }
 
       // Print all displays available with it's name and id
-      auto display_array = [AVVideo displayNames];
+      auto display_array = [SCCapture displayNames];
       BOOST_LOG(info) << "Detecting displays"sv;
       for (NSDictionary *item in display_array) {
         NSNumber *item_id = item[@"id"];
@@ -118,122 +226,100 @@ namespace platf {
         }
       }
 
-      if (av_capture) {
-        [av_capture release];
-        av_capture = nil;
-      }
-      av_capture = [[AVVideo alloc] initWithDisplay:display_id frameRate:framerate];
-      if (!av_capture) {
+      sc_capture = [[SCCapture alloc] initWithDisplay:display_id frameRate:framerate];
+      if (!sc_capture) {
         return false;
       }
 
-      width = av_capture.frameWidth;
-      height = av_capture.frameHeight;
+      width = sc_capture.frameWidth;
+      height = sc_capture.frameHeight;
       // We also need set env_width and env_height for absolute mouse coordinates
       env_width = width;
       env_height = height;
       return true;
     }
 
+    /**
+     * Logs a capture failure and decides what to do: rebuild the display, or end the stream if it has been failing for too long.
+     */
+    capture_e capture_failed(std::string_view reason) {
+      BOOST_LOG(warning) << reason << " of display "sv << display_id;
+      if (!capture_retry.keep_trying(std::chrono::steady_clock::now())) {
+        BOOST_LOG(error) << "The screen capture keeps failing; ending the stream"sv;
+        return capture_e::error;
+      }
+      std::this_thread::sleep_for(capture_retry_delay);
+      return capture_e::reinit;
+    }
+
     capture_e capture(const push_captured_image_cb_t &push_captured_image_cb, const pull_free_image_cb_t &pull_free_image_cb, bool *cursor) override {
-      if (!av_capture) {
-        return capture_e::error;
+      @autoreleasepool {
+        if (!sc_capture) {
+          return capture_e::error;
+        }
+        if (![sc_capture captureVideoWithCursor:*cursor]) {
+          return capture_failed("macOS did not start the screen capture"sv);
+        }
       }
 
-      got_frame = false;
-      frames = 0;
-      std::uint32_t last_frames = 0;
-      auto started = std::chrono::steady_clock::now();
+      // stopCapture returns when no callback can run anymore, so the display can be destroyed after this.
+      auto stop_capture = util::fail_guard([this]() {
+        [sc_capture stopCapture];
+      });
 
-      auto signal = [av_capture capture:^(CMSampleBufferRef sampleBuffer) {
-        std::lock_guard lock {callback_mutex};
-        got_frame = true;
-        ++frames;
+      bool got_frame = false;
+      const auto started = std::chrono::steady_clock::now();
 
-        auto new_sample_buffer = std::make_shared<av_sample_buf_t>(sampleBuffer);
-        auto new_pixel_buffer = std::make_shared<av_pixel_buf_t>(new_sample_buffer->buf);
+      while (true) {
+        @autoreleasepool {
+          dispatch_semaphore_wait(sc_capture.frameSignal, dispatch_delay_from_now(capture_poll_step));
 
-        std::shared_ptr<img_t> img_out;
-        if (!pull_free_image_cb(img_out)) {
-          // got interrupt signal
-          // returning false here stops capture backend
-          return false;
-        }
-        auto av_img = std::static_pointer_cast<av_img_t>(img_out);
+          if (vdisplay::active_display() != virtual_id) {
+            BOOST_LOG(info) << "The display to stream changed"sv;
+            return capture_e::reinit;
+          }
 
-        auto old_data_retainer = std::make_shared<temp_retain_av_img_t>(
-          av_img->sample_buffer,
-          av_img->pixel_buffer,
-          img_out->data
-        );
+          if (sc_capture.streamFailed) {
+            return capture_failed("macOS stopped the screen capture"sv);
+          }
 
-        av_img->sample_buffer = new_sample_buffer;
-        av_img->pixel_buffer = new_pixel_buffer;
-        img_out->data = new_pixel_buffer->data();
+          [sc_capture updateCursorVisibility:*cursor];
 
-        img_out->width = (int) CVPixelBufferGetWidth(new_pixel_buffer->buf);
-        img_out->height = (int) CVPixelBufferGetHeight(new_pixel_buffer->buf);
-        img_out->row_pitch = (int) CVPixelBufferGetBytesPerRow(new_pixel_buffer->buf);
-        img_out->pixel_pitch = img_out->row_pitch / img_out->width;
+          CMSampleBufferRef sample_buffer = [sc_capture copyLatestSampleBuffer];
+          if (!sample_buffer) {
+            if (!got_frame && std::chrono::steady_clock::now() - started > capture_first_frame_timeout) {
+              return capture_failed("macOS did not deliver any frame"sv);
+            }
 
-        old_data_retainer = nullptr;
+            // A still screen gives no frames. Repeat the last image: the encoder may hold an image until the next one arrives, so a longer pause would delay what the user just typed. This also tells the capture that the stream ended.
+            std::shared_ptr<img_t> img;
+            if (!pull_free_image_cb(img) || !push_captured_image_cb(std::move(img), false)) {
+              return capture_e::ok;
+            }
+            continue;
+          }
 
-        if (!push_captured_image_cb(std::move(img_out), true)) {
-          // got interrupt signal
-          // returning false here stops capture backend
-          return false;
-        }
+          auto release_sample_buffer = util::fail_guard([sample_buffer]() {
+            CFRelease(sample_buffer);
+          });
 
-        return true;
-      }];
+          if (!got_frame) {
+            got_frame = true;
+            capture_retry.reset();
+          }
 
-      if (!signal) {
-        return capture_e::error;
-      }
-
-      while (dispatch_semaphore_wait(signal, dispatch_delay_from_now(capture_poll_step)) != 0) {
-        if (vdisplay::active_display() != virtual_id) {
-          BOOST_LOG(info) << "The display to stream changed"sv;
-          [av_capture cancelCapture:signal];
-          return capture_e::reinit;
-        }
-
-        if (av_capture.failed) {
-          BOOST_LOG(warning) << "The macOS capture session failed"sv;
-          [av_capture cancelCapture:signal];
-          return capture_e::reinit;
-        }
-
-        if (!got_frame && std::chrono::steady_clock::now() - started > capture_first_frame_timeout) {
-          BOOST_LOG(warning) << "macOS did not deliver any frame"sv;
-          [av_capture cancelCapture:signal];
-          return capture_e::reinit;
-        }
-
-        // Frames still arriving: nothing to do this round.
-        auto frames_now = frames.load();
-        bool frames_moved = frames_now != last_frames;
-        last_frames = frames_now;
-        if (frames_moved) {
-          continue;
-        }
-
-        // An idle screen may give no frames, so the stream would never learn that it ended.
-        // Push the last real image again, without a new frame; if the consumer stops, cancel the capture.
-        bool keep_going;
-        {
-          std::lock_guard lock {callback_mutex};
           std::shared_ptr<img_t> img;
-          keep_going = pull_free_image_cb(img) && push_captured_image_cb(std::move(img), false);
-        }
-
-        if (!keep_going) {
-          [av_capture cancelCapture:signal];
-          return capture_e::ok;
+          if (!pull_free_image_cb(img)) {
+            return capture_e::ok;
+          }
+          if (!process_frame(sample_buffer, img.get())) {
+            continue;
+          }
+          if (!push_captured_image_cb(std::move(img), true)) {
+            return capture_e::ok;
+          }
         }
       }
-
-      return capture_e::ok;
     }
 
     std::shared_ptr<img_t> alloc_img() override {
@@ -242,15 +328,13 @@ namespace platf {
 
     std::unique_ptr<avcodec_encode_device_t> make_avcodec_encode_device(pix_fmt_e pix_fmt) override {
       if (pix_fmt == pix_fmt_e::yuv420p) {
-        av_capture.pixelFormat = kCVPixelFormatType_32BGRA;
-        device_created = true;
+        sc_capture.pixelFormat = kCVPixelFormatType_32BGRA;
 
         return std::make_unique<avcodec_encode_device_t>();
       } else if (pix_fmt == pix_fmt_e::nv12 || pix_fmt == pix_fmt_e::p010) {
         auto device = std::make_unique<nv12_zero_device>();
 
-        device->init(static_cast<void *>(av_capture), pix_fmt, setResolution, setPixelFormat);
-        device_created = true;
+        device->init(static_cast<void *>(sc_capture), pix_fmt, setResolution, setPixelFormat);
 
         return device;
       } else {
@@ -261,89 +345,17 @@ namespace platf {
 
     int dummy_img(img_t *img) override {
       if (!platf::is_screen_capture_allowed()) {
-        // If we don't have the screen capture permission, this function will hang
-        // indefinitely without doing anything useful. Exit instead to avoid this.
+        // Without the screen capture permission macOS delivers no image at all, so the failure is reported here.
         // A non-zero return value indicates failure to the calling function.
         return 1;
       }
 
-      // While no encode device uses av_capture, it may be replaced; then the stream may wait longer.
-      const auto total_limit = device_created ? dummy_img_total_timeout : dummy_img_stream_timeout;
-      auto started = std::chrono::steady_clock::now();
-      int attempts = 0;
-      while (true) {
-        ++attempts;
-
-        if (av_capture) {
-          auto signal = [av_capture capture:^(CMSampleBufferRef sampleBuffer) {
-            auto new_sample_buffer = std::make_shared<av_sample_buf_t>(sampleBuffer);
-            auto new_pixel_buffer = std::make_shared<av_pixel_buf_t>(new_sample_buffer->buf);
-
-            auto av_img = (av_img_t *) img;
-
-            auto old_data_retainer = std::make_shared<temp_retain_av_img_t>(
-              av_img->sample_buffer,
-              av_img->pixel_buffer,
-              img->data
-            );
-
-            av_img->sample_buffer = new_sample_buffer;
-            av_img->pixel_buffer = new_pixel_buffer;
-            img->data = new_pixel_buffer->data();
-
-            img->width = (int) CVPixelBufferGetWidth(new_pixel_buffer->buf);
-            img->height = (int) CVPixelBufferGetHeight(new_pixel_buffer->buf);
-            img->row_pitch = (int) CVPixelBufferGetBytesPerRow(new_pixel_buffer->buf);
-            img->pixel_pitch = img->row_pitch / img->width;
-
-            old_data_retainer = nullptr;
-
-            // returning false here stops capture backend
-            return false;
-          }];
-
-          if (signal) {
-            auto attempt_started = std::chrono::steady_clock::now();
-            bool delivered = false;
-            while (!av_capture.failed) {
-              if (dispatch_semaphore_wait(signal, dispatch_delay_from_now(dummy_img_poll_step)) == 0) {
-                delivered = true;
-                break;
-              }
-              if (std::chrono::steady_clock::now() - attempt_started >= dummy_img_attempt_timeout) {
-                break;
-              }
-              // Until an encode device uses this display, a virtual display change means a new one is needed.
-              if (!device_created && vdisplay::active_display() != virtual_id) {
-                break;
-              }
-            }
-
-            if (delivered) {
-              if (attempts > 1) {
-                BOOST_LOG(info) << "macOS delivered the image of display "sv << display_id << " on attempt "sv << attempts;
-              }
-              return 0;
-            }
-
-            [av_capture cancelCapture:signal];
-          }
-        }
-
-        if (std::chrono::steady_clock::now() - started >= total_limit) {
-          break;
-        }
-        std::this_thread::sleep_for(dummy_img_retry_delay);
-
-        // Nothing is using av_capture yet, so it can be reopened on the display that is active now.
-        // A failed open counts as one more failed attempt.
-        if (!device_created && !open()) {
-          BOOST_LOG(warning) << "Could not reopen the display to stream"sv;
-        }
+      if (!sc_capture) {
+        return -1;
       }
 
-      BOOST_LOG(error) << "macOS did not deliver any image of display "sv << display_id << " after "sv << attempts << " attempt(s)"sv;
-      return -1;
+      // ScreenCaptureKit only delivers frames when the screen changes, so use a black image instead of waiting for one.
+      return make_dummy_img(img, sc_capture.frameWidth, sc_capture.frameHeight, sc_capture.pixelFormat);
     }
 
     /**
@@ -354,11 +366,11 @@ namespace platf {
      * height --> the intended capture height
      */
     static void setResolution(void *display, int width, int height) {
-      [static_cast<AVVideo *>(display) setFrameWidth:width frameHeight:height];
+      [static_cast<SCCapture *>(display) setFrameWidth:width frameHeight:height];
     }
 
     static void setPixelFormat(void *display, OSType pixelFormat) {
-      static_cast<AVVideo *>(display).pixelFormat = pixelFormat;
+      static_cast<SCCapture *>(display).pixelFormat = pixelFormat;
     }
   };
 
@@ -383,7 +395,7 @@ namespace platf {
   std::vector<std::string> display_names(mem_type_e hwdevice_type) {
     __block std::vector<std::string> display_names;
 
-    auto display_array = [AVVideo displayNames];
+    auto display_array = [SCCapture displayNames];
     // display() picks the virtual display by itself. If its ID were saved as the configured name,
     // removing the virtual display would lose the configured one.
     auto virtual_id = vdisplay::active_display();

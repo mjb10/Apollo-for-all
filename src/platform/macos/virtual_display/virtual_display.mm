@@ -36,10 +36,6 @@
 #import <dispatch/dispatch.h>
 #import <sys/sysctl.h>
 
-// OpenGL is deprecated on macOS, but it is the only way to know whether the display can be captured yet.
-#define GL_SILENCE_DEPRECATION
-#import <OpenGL/OpenGL.h>
-
 // Private CoreGraphics interfaces. They are only declared here; the classes are obtained with NSClassFromString.
 @interface CGVirtualDisplayMode: NSObject
 - (instancetype)initWithWidth:(unsigned int)w height:(unsigned int)h refreshRate:(double)r;
@@ -153,27 +149,6 @@ namespace platf::vdisplay {
       CGDisplayModeRelease(mode);
       return true;
     }
-
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    /**
-     * @brief Whether macOS can capture the display: OpenGL gives it at least one pixel format.
-     */
-    bool is_capturable(std::uint32_t id) {
-      const CGOpenGLDisplayMask mask = CGDisplayIDToOpenGLDisplayMask(id);
-      if (mask == 0) {
-        return false;
-      }
-      const CGLPixelFormatAttribute attributes[] = {kCGLPFADisplayMask, (CGLPixelFormatAttribute) mask, (CGLPixelFormatAttribute) 0};
-      CGLPixelFormatObj format = nullptr;
-      GLint count = 0;
-      if (CGLChoosePixelFormat(attributes, &format, &count) != kCGLNoError || !format) {
-        return false;
-      }
-      CGLReleasePixelFormat(format);
-      return count > 0;
-    }
-#pragma clang diagnostic pop
 
     bool mode_matches(std::uint32_t id, std::uint32_t width, std::uint32_t height) {
       CGDisplayModeRef mode = CGDisplayCopyDisplayMode(id);
@@ -547,11 +522,8 @@ namespace platf::vdisplay {
         BOOST_LOG(warning) << "Virtual display " << id << " could not be made primary; continuing without it";
       }
 
-      // The capture switches to this display as soon as active_id changes, and macOS needs a moment before it can open it.
+      // The capture switches to this display as soon as active_id changes. It waits by itself until macOS offers the display for capture.
       if (make_primary) {
-        if (!wait_for(2000ms, [id]() { return is_capturable(id); })) {
-          BOOST_LOG(warning) << "Virtual display " << id << " is not ready for capture yet; continuing";
-        }
         if (!is_online(id)) {
           BOOST_LOG(warning) << "Virtual display " << id << " was removed by macOS while it was being prepared";
           destroy_locked();
