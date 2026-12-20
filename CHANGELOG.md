@@ -12,11 +12,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - Captura por nombre de salida (por ejemplo `HDMI-A-1`) en wlgrab, kmsgrab, x11grab y `video.cpp`.
 - Script `scripts/apollo-dev-build.sh` (build, tests y empaquetado del AppImage dentro del contenedor).
 - Build del AppImage dentro de un contenedor Docker (`apollo-dev`, imagen `apollo-dev:base`, que se arranca con `--init`; la base original era `ubuntu:22.04`).
+- Build de macOS (Apple Silicon) y `.dmg`: `scripts/macos_build.sh` (modos `env`, `submodules`, `cmake`, `build`, `package` y `all`). Las dependencias van en un entorno conda-forge dentro de `.cache/` (miniupnpc se compila desde fuente), y no se instala nada fuera del repo.
+- `bins/Apollo-macos-arm64.dmg`: `Apollo.app` con firma ad-hoc y sus dylibs dentro del bundle. Se instala en `/Applications`.
 
 ### Cambiado
 
 - La captura falla si el nombre de salida no existe, en vez de caer a otra salida. Así el sondeo de encoders elige uno que pueda capturar esa GPU.
 - `.ramas/` queda ignorada por `.gitignore`.
+- `MACOS_LINK_DIRECTORIES` (en `cmake/compile_definitions/macos.cmake`) se puede reemplazar desde la línea de comandos, para no tomar bibliotecas de Homebrew ni de MacPorts.
+- `.cache/` queda ignorada por `.gitignore`.
 
 ### Corregido
 
@@ -25,3 +29,5 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - libva se compila con el backend X11, así el AppImage enlaza.
 - El `.DirIcon` del AppImage ahora es un PNG de 256x256.
 - Tests de pairing y de EDID corregidos.
+- macOS: `misc.mm` usa `boost::process::v1` (Boost 1.89), y `input.cpp` ya no usa un array de largo variable.
+- macOS: las advertencias de variables y capturas sin usar que solo da clang en el código compartido ya no cortan el build (se ajusta en `cmake/compile_definitions/macos.cmake`).

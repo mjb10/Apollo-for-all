@@ -59,3 +59,4 @@ venv/
 
 # Worktrees de los subagentes (una rama por tarea)
 .ramas/
+.cache/

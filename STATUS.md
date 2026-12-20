@@ -1,6 +1,26 @@
 # STATUS.md
 
-Fecha de corte: **2026-12-18**
+Fecha de corte: **2026-12-20**
+
+## macOS (.dmg), 2026-12-20
+
+En la rama `dev/macos-dmg` (sin push). Build de macOS arm64 aislado: `scripts/macos_build.sh`, con las dependencias en `.cache/` (ver `AGENTS.md`, "Build de macOS (.dmg)").
+
+- **Build**: OK, con `-DBUILD_WERROR=ON`, en macOS 15.8 (Apple Silicon) con las Command Line Tools.
+- **Paquete**: `bins/Apollo-macos-arm64.dmg` (unos 29 MB; la app ocupa 64 MB). Firma ad-hoc válida (`codesign --verify --strict`), `Info.plist` válido, sin LC_RPATH, y todas las dylibs dentro de `Contents/Frameworks`. Necesita macOS 15.8 o posterior (la versión de la máquina de build).
+- **Smoke test**: `--help` funciona.
+- **Prueba real**: pendiente. Hay que instalarla en `/Applications`, darle los permisos de Grabación de pantalla y Accesibilidad, y conectar un cliente.
+
+| Tarea | Rama | Estado | Notas |
+|---|---|---|---|
+| D1. Script de build y `.dmg` | `tarea/d1` | Integrada en `dev/macos-dmg` | `scripts/macos_build.sh`, `MACOS_LINK_DIRECTORIES` configurable y `.cache/` en `.gitignore`. |
+| D2. cmake<4, PATH limpio, sin ICU | `tarea/d2` | Integrada en `dev/macos-dmg` | Boost 1.89 no configura con CMake 4.x. |
+| D3. zlib y OpenSSL fijado | `tarea/d3` | Integrada en `dev/macos-dmg` | Simple-Web-Server forzaba el OpenSSL de Homebrew. |
+| F1. `boost::process::v1` y sin VLA | `tarea/f1` | Integrada en `dev/macos-dmg` | `misc.mm` e `input.cpp`. |
+| F2. Advertencias de clang | `tarea/f2` | Integrada en `dev/macos-dmg` | `video.cpp`, `stream.cpp` y `confighttp.cpp`. |
+| D4. Binario real dentro de la app | `tarea/d4` | Integrada en `dev/macos-dmg` | El install deja un symlink a `sunshine-<versión>`. |
+| D5. Versión mínima de macOS | `tarea/d5` | Integrada en `dev/macos-dmg` | `LSMinimumSystemVersion` sale de `CMAKE_OSX_DEPLOYMENT_TARGET`. |
+| Documentación | `tarea/doc-a`, `tarea/doc-b`, `tarea/doc-c` | Integrada en `dev/macos-dmg` | README, `AGENTS.md`, `CHANGELOG.md` y `STATUS.md`. |
 
 ## Estado actual
 
@@ -53,6 +73,7 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
 1. Probar en X11 (en niri sobre Wayland ya funciona).
 2. Opcional: actualizar los 33 tests upstream que fallan.
 3. Opcional: corregir la URL de captura muerta en `metainfo.xml`, para que pase el paso de validación.
+4. macOS: soporte de gamepads. Hoy no funcionan: las funciones de gamepad de `src/platform/macos/input.cpp` están sin implementar. Sunshine los agregó en 2026 ([#5807](https://github.com/LizardByte/Sunshine/pull/5807)) con [libvirtualhid](https://github.com/LizardByte/libvirtualhid), pero esa vía usa un servicio aparte con licencia paga y un entitlement de Apple (`com.apple.developer.hid.virtual.device`), que una app con firma ad-hoc no tiene. Falta evaluar si hay otra vía.
 
 ## Limitaciones conocidas
 

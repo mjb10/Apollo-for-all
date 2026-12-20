@@ -19,6 +19,8 @@ Guía para cualquier agente de IA que trabaje en este repositorio.
 - **Nada se instala ni se compila en el host.**
 - La imagen `apollo-dev:base` (una sola capa, unos 6.6 GB, base `ubuntu:22.04`) se borró al terminar el trabajo de la pantalla virtual (2026-12-18). Para volver a trabajar, recrear el contenedor desde cero (ver "Recrear el contenedor desde cero").
 
+**Excepción: macOS.** Un binario de macOS no se puede compilar en Docker, porque los contenedores son Linux. El build de macOS corre en el host con `scripts/macos_build.sh`, que no instala nada fuera del repo: todas las dependencias van en `.cache/` (ver "Build de macOS (.dmg)").
+
 ### Layout del contenedor
 
 | Ruta en el contenedor | Qué es |
@@ -118,6 +120,40 @@ Modos:
 
 linuxdeploy nunca se ejecuta como AppImage: el host (NixOS) registra los AppImage en binfmt_misc, y ese intérprete no existe en el contenedor. El script extrae el squashfs de linuxdeploy y ejecuta su `AppRun`.
 
+## Build de macOS (.dmg)
+
+Solo Apple Silicon (arm64). Alcanza con las Command Line Tools, sin Xcode. Todo lo hace `scripts/macos_build.sh`:
+
+```bash
+scripts/macos_build.sh env         # micromamba + entorno conda-forge + miniupnpc, en .cache/
+scripts/macos_build.sh submodules
+scripts/macos_build.sh cmake
+scripts/macos_build.sh build
+scripts/macos_build.sh package     # Apollo.app firmado ad-hoc y bins/Apollo-macos-arm64.dmg
+scripts/macos_build.sh all         # los cinco pasos en orden
+```
+
+Variables: `APOLLO_CACHE_DIR` (por defecto `<repo>/.cache`) y `APOLLO_OUT_DIR` (por defecto `<repo>/bins`). Para compilar desde un clone (por ejemplo `.ramas/build-macos`), pasar `APOLLO_CACHE_DIR=<repo principal>/.cache`, así se reutiliza el entorno.
+
+| Ruta | Qué es |
+|---|---|
+| `.cache/micromamba/` | Binario de micromamba, su caché de paquetes y `condarc` (solo conda-forge). |
+| `.cache/macos-env/` | Entorno conda-forge: cmake 3.x, ninja, pkg-config, openssl, opus, nodejs y zlib. miniupnpc se compila desde fuente (no está en conda-forge) y se instala ahí, estático. |
+| `.cache/src/` | Fuentes de miniupnpc. |
+| `build/stage/Applications/Apollo.app` | App armada por `package`, antes de entrar al `.dmg`. |
+
+Decisiones y por qué:
+
+- **PATH limpio**: el script usa solo `.cache/macos-env/bin` y las rutas del sistema, así no se cuelan herramientas de Homebrew, MacPorts ni nvm.
+- **`cmake<4`**: Boost 1.89, que se baja con FetchContent, no configura con CMake 4.x (error de `source_group` en `libs/locale`).
+- **OpenSSL fijado**: `third-party/Simple-Web-Server` fuerza el OpenSSL de Homebrew si existe. El script fija `OPENSSL_INCLUDE_DIR`, `OPENSSL_SSL_LIBRARY` y `OPENSSL_CRYPTO_LIBRARY` al entorno.
+- **`MACOS_LINK_DIRECTORIES`**: `cmake/compile_definitions/macos.cmake` agregaba `/opt/homebrew/lib`, `/opt/local/lib` y `/usr/local/lib`. Ahora se puede reemplazar, y el script pasa solo la `lib` del entorno. También se ignoran esos prefijos con `CMAKE_IGNORE_PREFIX_PATH`.
+- **Boost estático y sin ICU** en Boost.Locale. ICU igual entra como dylib, porque la usa `libpsl` (dependencia de libcurl).
+- **Assets en `/Applications`**: la ruta de los assets se fija al compilar (`/Applications/Apollo.app/Contents/Resources/assets`). La app solo funciona instalada en `/Applications`.
+- **Dylibs**: `package` copia a `Contents/Frameworks` las dylibs que no son del sistema y reescribe las referencias a `@executable_path/../Frameworks`. La libc++ siempre es la del sistema.
+- **Versión mínima**: el binario apunta a la versión de macOS de la máquina de build, y `LSMinimumSystemVersion` sale de `CMAKE_OSX_DEPLOYMENT_TARGET`.
+- Correr el binario (incluso `--version`) crea `~/.config/sunshine/`. En pruebas automáticas, usar solo `--help`.
+
 ## Flujo de subagentes y clones
 
 Un orquestador define tareas pequeñas y precisas. Los subagentes (Haiku) las implementan.
@@ -142,6 +178,7 @@ rm -rf .ramas/tarea-<x>
 
 ## Reglas de código
 
+- **Cada sistema operativo, independiente**: un cambio para un sistema no altera lo que compilan los demás. Va en `src/platform/<sistema>/` y en su archivo de CMake. Si hace falta tocar código compartido, va dentro de `#ifdef` de ese sistema. Para comprobarlo: `unifdef -U__APPLE__ <archivo>` (o la macro que corresponda) tiene que dar lo mismo antes y después del cambio.
 - C++20, indentación de 2 espacios. El estilo está en `.clang-format` (en la raíz del repo).
 - Los builds usan `-DBUILD_WERROR=ON`: las advertencias son errores.
 - **Nueva opción de configuración**: hay que agregarla de forma consistente en todos estos lugares:

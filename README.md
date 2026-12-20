@@ -197,7 +197,27 @@ See more details on the chocolatey package [here](https://community.chocolatey.o
 See **bins/** folder and search for the Appimage file.
 
 ### For MacOS
-*Work in progress*
+Apple Silicon (arm64) only. See **bins/** folder and open `Apollo-macos-arm64.dmg`, then drag **Apollo** into **Applications**. It has to live in `/Applications`: the web UI files are looked up there.
+
+The `.dmg` in **bins/** targets the macOS version it was built on (15.8), so it needs macOS 15.8 or newer. Build it yourself to target your own version.
+
+The app has an ad-hoc signature and is not notarized. If macOS refuses to open it, run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Apollo.app
+```
+
+Apollo runs in the background, without a Dock icon. Open the web UI at https://localhost:47990 and grant Apollo **Screen Recording** and **Accessibility** in System Settings > Privacy & Security.
+
+Limitations (inherited from Sunshine on macOS): no virtual display, no gamepad support, and audio can only be captured from an input device. To stream system audio, use a loopback device such as BlackHole.
+
+To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is installed outside the repo):
+
+```bash
+scripts/macos_build.sh all
+```
+
+The result is `bins/Apollo-macos-arm64.dmg`.
 
 ## Disclaimer
 

@@ -2,10 +2,17 @@
 
 add_compile_definitions(SUNSHINE_PLATFORM="macos")
 
-set(MACOS_LINK_DIRECTORIES
-        /opt/homebrew/lib
-        /opt/local/lib
-        /usr/local/lib)
+# The shared code has warnings that only clang emits. They stay visible but do not stop the build,
+# so the shared files (also built for Linux and Windows) stay unchanged.
+list(APPEND SUNSHINE_COMPILE_OPTIONS -Wno-error=unused-lambda-capture -Wno-error=unused-variable)
+
+# Can be overridden (e.g. -DMACOS_LINK_DIRECTORIES=/path/to/env/lib) to avoid picking up Homebrew/MacPorts libraries.
+if(NOT DEFINED MACOS_LINK_DIRECTORIES)
+    set(MACOS_LINK_DIRECTORIES
+            /opt/homebrew/lib
+            /opt/local/lib
+            /usr/local/lib)
+endif()
 
 foreach(dir ${MACOS_LINK_DIRECTORIES})
     if(EXISTS ${dir})
