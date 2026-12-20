@@ -215,7 +215,7 @@ Leave **Audio Sink** empty to stream the system audio, no driver needed. macOS a
 
 When there is no real display to stream (lid closed and no other monitor), the app creates a virtual display with the client's resolution and refresh rate, and no driver is needed. With the lid open, it streams your real desktop. It switches by itself if you open or close the lid while streaming. You can turn this off in Configuration > Audio/Video with **Automatic Virtual Display (macOS)**.
 
-Limitations: no gamepad support, and the virtual display has no HDR.
+Limitations: no gamepad support. HDR needs macOS 15 or later and a display that supports HDR, such as the built-in display of a MacBook Pro; the virtual display has no HDR.
 
 To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is installed outside the repo):
 

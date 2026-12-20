@@ -191,6 +191,17 @@ Captura de pantalla en macOS:
 - Un mensaje de control que no se puede verificar ("Failed to verify tag") se descarta y se anota en el registro, en vez de cortar el stream. Un mensaje incompleto se trata igual. El stream solo se corta si fallan 20 seguidos (`control_errors.h`, y `src/stream.cpp` dentro de `#ifdef __APPLE__`).
 - No se sabe por qué llegan dañados. En Linux y Windows no cambia.
 
+## HDR en macOS
+
+- Cuándo hay HDR: el cliente lo pide (`dynamicRange`), macOS es 15 o posterior y la pantalla que se transmite admite HDR (su `maximumPotentialExtendedDynamicRangeColorComponentValue` es mayor que 1). Si no se cumple, el stream sigue en SDR. La pantalla de una MacBook Pro con pantalla XDR lo admite.
+- Captura: ScreenCaptureKit con `captureDynamicRange = SCCaptureDynamicRangeHDRCanonicalDisplay` y espacio de color `kCGColorSpaceITUR_2100_PQ` (propiedad `hdr` de `SCCapture`). Si macOS rechaza el HDR, la captura vuelve sola a SDR.
+- Conversión: si el cuadro no es 10 bits 4:2:0 con primarios BT.2020, transferencia PQ y matriz BT.2020, `hdr::converter_t` lo convierte en la GPU con `VTPixelTransferSession`. Si la conversión falla, se manda el cuadro original. El registro muestra una vez qué formato entrega macOS ("HDR capture delivers ...").
+- Metadatos (`get_hdr_metadata`): primarios BT.2020 y blanco D65, como en Windows; brillo máximo 1000 nits, mínimo 0,005 nits y 1000 nits de pantalla completa. Los valores del contenido (MaxCLL y MaxFALL) van en 0.
+- FFmpeg (`hevc_videotoolbox`) no escribe en el video los metadatos de mastering display ni de content light level; el cliente los recibe igual por el canal de control.
+- Pantalla virtual: no tiene HDR, es SDR. `CGVirtualDisplayMode` tiene una propiedad sin documentar, `transferFunction`, que podría activarlo. Falta probarla con el programa `.cache/pruebas/vd-hdr/probe`.
+- Código: `src/platform/macos/hdr.{h,mm}`, la propiedad `hdr` de `SCCapture` y `is_hdr()`/`get_hdr_metadata()` en `display.mm`.
+- Tests: `HdrTest` (9), solo funciones que no dependen de la pantalla. No se probó en un stream real.
+
 ## Flujo de subagentes y clones
 
 Un orquestador define tareas pequeñas y precisas. Los subagentes (Haiku) las implementan.
