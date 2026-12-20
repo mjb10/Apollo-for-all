@@ -108,6 +108,7 @@ API_AVAILABLE(macos(14.0))
 @implementation SCCapture {
   BOOL _updatingCursor;  ///< Whether a cursor configuration update is in flight.
   dispatch_queue_t _sampleQueue;  ///< Serial queue where macOS delivers the frames.
+  CFStringRef _sdrColorSpaceName;  ///< SDR color space of the stream, kept to fall back from HDR. Retained, or NULL.
 }
 
 + (NSArray<NSDictionary *> *)displayNames {
@@ -179,6 +180,11 @@ API_AVAILABLE(macos(14.0))
   // The object may be half built, so the queue may not exist.
   if (_sampleQueue) {
     dispatch_release(_sampleQueue);
+  }
+
+  if (_sdrColorSpaceName) {
+    CFRelease(_sdrColorSpaceName);
+    _sdrColorSpaceName = NULL;
   }
 
   [super dealloc];
@@ -384,6 +390,23 @@ API_AVAILABLE(macos(14.0))
     // must keep the number of sample buffers it holds at once (latest-wins slot, image in
     // flight, encoder reference) well below this, or delivery stalls until one is returned.
     config.queueDepth = 8;
+
+    // Keep the SDR color space so a rejected HDR capture can go back to it.
+    if (_sdrColorSpaceName) {
+      CFRelease(_sdrColorSpaceName);
+      _sdrColorSpaceName = NULL;
+    }
+    if (config.colorSpaceName) {
+      _sdrColorSpaceName = (CFStringRef) CFRetain(config.colorSpaceName);
+    }
+
+    if (self.hdr) {
+      if (@available(macOS 15.0, *)) {
+        // Tone-mapped for any HDR display, not for this Mac's screen: the client shows it.
+        config.captureDynamicRange = SCCaptureDynamicRangeHDRCanonicalDisplay;
+        config.colorSpaceName = kCGColorSpaceITUR_2100_PQ;
+      }
+    }
     self.streamConfiguration = config;
     [config release];
   }
@@ -391,6 +414,18 @@ API_AVAILABLE(macos(14.0))
 
   // Start the stream outside the lock: delivery callbacks synchronize on self.
   SCStream *stream = [self startConfiguredStream];
+
+  if (!stream && self.hdr) {
+    BOOST_LOG(warning) << "SCCapture HDR capture was rejected, falling back to SDR capture"sv;
+    @synchronized(self) {
+      self.hdr = NO;
+      if (@available(macOS 15.0, *)) {
+        self.streamConfiguration.captureDynamicRange = SCCaptureDynamicRangeSDR;
+      }
+      self.streamConfiguration.colorSpaceName = _sdrColorSpaceName;
+    }
+    stream = [self startConfiguredStream];
+  }
 
   // Apple documents only BGRA, l10r, 420v and 420f for SCStreamConfiguration.pixelFormat;
   // 10-bit sessions request the undocumented (but in practice accepted) x420. If the
@@ -413,7 +448,7 @@ API_AVAILABLE(macos(14.0))
   self.stream = stream;
   [stream release];
 
-  BOOST_LOG(info) << "SCCapture stream configured: "sv << self.frameWidth << 'x' << self.frameHeight << " @ "sv << self.frameRate << " fps"sv;
+  BOOST_LOG(info) << "SCCapture stream configured: "sv << self.frameWidth << 'x' << self.frameHeight << " @ "sv << self.frameRate << " fps"sv << (self.hdr ? " (HDR)"sv : ""sv);
 
   // Starting the capture is what makes macOS show the privacy indicator, so its windows may only
   // exist now. Look again shortly after and drop them from the filter.
