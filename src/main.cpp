@@ -26,6 +26,9 @@
 #ifdef __linux__
   #include "platform/linux/virtual_display/virtual_display.h"
 #endif
+#ifdef __APPLE__
+  #include "platform/macos/virtual_display/virtual_display.h"
+#endif
 
 #ifdef _WIN32
   #include "platform/windows/misc.h"
@@ -352,6 +355,12 @@ int main(int argc, char *argv[]) {
   platf::vdisplay::cleanup_stale();
   if (config::video.linux_virtual_display) {
     platf::vdisplay::probe();
+  }
+#endif
+#ifdef __APPLE__
+  // A macOS update can break the private API behind the virtual display: find out now, not when a client connects
+  if (config::video.macos_virtual_display) {
+    platf::vdisplay::check(platf::appdata() / "macos_vdisplay_check");
   }
 #endif
 

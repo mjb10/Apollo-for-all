@@ -1100,6 +1100,11 @@ editing the `conf` file in a text editor. Use the examples as reference.
             is not tiny, while the image keeps the client's pixels. It relies on the private `CGVirtualDisplay`
             class of macOS, which a system update may break; if the display cannot be created, Apollo streams
             the configured display. HDR is not supported, and only one virtual display exists at a time.
+            At startup, Apollo checks that the virtual display classes still exist; the first time and
+            after each macOS update it also creates a small test display, not the main one, and
+            removes it at once.
+            The result is shown in the web interface: on the home page when it is unavailable or
+            failed, and in the Audio/Video tab.
             @note{Applies to macOS only.}
         </td>
     </tr>

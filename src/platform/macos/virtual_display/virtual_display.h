@@ -11,12 +11,40 @@
 
 // standard includes
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace platf::vdisplay {
+
+  /**
+   * @brief State of the virtual display feature, as last checked or used.
+   */
+  enum class status_e {
+    unknown,  ///< Not checked yet (the option is disabled).
+    ready,  ///< It worked the last time it was used or checked.
+    unavailable,  ///< This macOS version does not have the private classes Apollo needs.
+    failed,  ///< The classes exist, but macOS did not create the display as requested.
+  };
+
+  /**
+   * @brief Name of a status, for the web interface and the logs.
+   */
+  std::string_view to_string(status_e status);
+
+  /**
+   * @brief Current status. Lock-free.
+   */
+  status_e status();
+
+  /**
+   * @brief Test the virtual display once per macOS build. Creates a temporary display (never made primary)
+   *        only when `state_file` does not hold the current build. Thread-safe.
+   * @return The new status.
+   */
+  status_e check(const std::filesystem::path &state_file);
 
   /**
    * @brief What the client asked for.
@@ -98,6 +126,11 @@ namespace platf::vdisplay {
      * @return The new placements, or an empty list if `primary` is not among them.
      */
     std::vector<placement_t> arrange(const std::vector<placement_t> &displays, std::uint32_t primary);
+    /**
+     * @brief Build version of macOS (for example "24G416"), used to know when the check must run again.
+     * @return The version, or an empty string if it cannot be read.
+     */
+    std::string os_build();
   }  // namespace detail
 
 }  // namespace platf::vdisplay

@@ -21,6 +21,12 @@
       </ul>
       <a class="btn btn-danger" href="./troubleshooting#logs">View Logs</a>
     </div>
+    <!-- macOS virtual display warning -->
+    <div class="alert alert-warning" v-if="macosVdisplayStatus === 'unavailable' || macosVdisplayStatus === 'failed'">
+      <p v-if="macosVdisplayStatus === 'unavailable'">{{ $t('config.macos_virtual_display_unavailable') }}</p>
+      <p v-if="macosVdisplayStatus === 'failed'">{{ $t('config.macos_virtual_display_failed') }}</p>
+      <a class="btn btn-warning" href="./config">{{ $t('navbar.configuration') }}</a>
+    </div>
     <!-- Version -->
     <div class="card p-2 my-4">
       <div class="card-body" v-if="version">
@@ -97,11 +103,13 @@
         preReleaseVersion: null,
         loading: true,
         logs: null,
+        macosVdisplayStatus: null,
       }
     },
     async created() {
       try {
         let config = await fetch("./api/config").then((r) => r.json());
+        this.macosVdisplayStatus = config.macosVdisplayStatus;
         this.notifyPreReleases = config.notify_pre_releases;
         this.version = new ApolloVersion(null, config.version);
         console.log("Version: ", this.version.version)

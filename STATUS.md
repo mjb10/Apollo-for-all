@@ -10,7 +10,8 @@ En la rama `dev/macos-dmg` (sin push). Build de macOS arm64 aislado: `scripts/ma
 - **Paquete**: `bins/Apollo-macos-arm64.dmg` (unos 29 MB; la app ocupa 64 MB). Firma ad-hoc válida (`codesign --verify --strict`), `Info.plist` válido, sin LC_RPATH, y todas las dylibs dentro de `Contents/Frameworks`. Necesita macOS 15.8 o posterior (la versión de la máquina de build).
 - **Audio del sistema**: funciona sin driver. Probado el 2026-12-20 en esta Mac (macOS 15.8.3, salida a 44.1 kHz) con una app de prueba que usa el mismo `av_audio.mm`: capturó un tono de 440 Hz en 2, 6 y 8 canales a 48 kHz, sin pérdidas, y silencio al cortar el tono. Falta probarlo en un stream real.
 - **Display virtual**: probado el 2026-12-20 en la misma Mac (macOS 15.8.3, M4 Pro) con una app de prueba que usa el mismo `virtual_display.mm` y el mismo `av_video.m`. Se crearon pantallas de 1920x1080@60, 2560x1440@120, 2340x1080@90, 3840x2160@60 (Retina) y 2732x2048@120 (Retina), todas con los píxeles y la frecuencia exactos. Crear tardó entre 0,2 y 0,6 s y quitar, entre 0,1 y 0,3 s; al quitarla, la disposición de las pantallas queda igual a la inicial. La captura dio 60 cuadros por segundo a 1920x1080 y a 3840x2160 (5 s cada una), con separación máxima entre cuadros de 40 ms y 24 ms. Falta probar un stream real con Moonlight o Artemis, la captura a más de 60 Hz, el mouse y el teclado sobre la pantalla virtual, y una Mac sin monitor o con la tapa cerrada.
-- **Tests en macOS**: los 9 de `VirtualDisplayTest` pasan. Del resto corrieron 236: 203 pasan y 33 fallan, los mismos heredados de Sunshine que en Linux. Los 28 de audio no se volvieron a correr, porque ese código no cambió desde que pasaron. No se corrieron `AudioTest`, `EncoderTest` ni `MouseHIDTest`, porque piden permisos en pantalla.
+- **Revisión al arrancar**: probado el 2026-12-20 con una app de prueba que usa el mismo `virtual_display.mm`. La primera vez tarda 0,16 s, crea una sola pantalla de 1280x720 y no cambia la principal; las siguientes no crean nada. Con una actualización simulada vuelve a probar; con una falla simulada informa `failed`, borra el archivo y se recupera cuando la falla desaparece; si falta la función, informa `unavailable`. En la web, los avisos de `failed` y `unavailable` aparecen en la página de inicio y en Audio/Video, `ready` solo en Audio/Video, y con `unknown` no aparece nada en Linux ni en Windows. Sin probar: Apollo completo arrancando con la revisión (la app no se instaló) y una actualización real de macOS.
+- **Tests en macOS**: los 14 de `VirtualDisplayTest` pasan. Del resto, 208 pasan y 33 fallan, los mismos heredados de Sunshine que en Linux. Los 28 de audio no se volvieron a correr, porque ese código no cambió desde que pasaron. No se corrieron `AudioTest`, `EncoderTest` ni `MouseHIDTest`, porque piden permisos en pantalla.
 - **Smoke test**: `--help` funciona.
 - **Prueba real**: pendiente. Hay que instalarla en `/Applications`, darle los permisos de Grabación de pantalla y Accesibilidad, y conectar un cliente.
 
@@ -27,6 +28,7 @@ En la rama `dev/macos-dmg` (sin push). Build de macOS arm64 aislado: `scripts/ma
 | A1-A3. Audio del sistema | `tarea/a1`, `tarea/a2`, `tarea/a3` | Integrada en `dev/macos-dmg` | Core Audio process taps, portado de LizardByte/Sunshine#4209 y #6213. |
 | I1. Cambios independientes por sistema | `tarea/i1` | Integrada en `dev/macos-dmg` | Lo de macOS en código compartido va dentro de `#ifdef __APPLE__`. |
 | V1-V4. Display virtual | `tarea/v1`, `tarea/v2`, `tarea/v3`, `tarea/v4` | Integrada en `dev/macos-dmg` | `CGVirtualDisplay` (API privada), captura y mouse, conexión con el stream, opción `macos_virtual_display` y documentación. |
+| W1-W2. Revisión del display virtual | `tarea/w1`, `tarea/w2` | Integrada en `dev/macos-dmg` | `check` al arrancar, estado en `/api/config` y aviso en la interfaz web. |
 
 ## Estado actual
 
@@ -88,4 +90,4 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
 - Aislar el display virtual (apagar los otros monitores) no está implementado en Linux todavía.
 - Los modos por encima de 655.35 MHz de pixel clock reciben un refresh menor en el EDID.
 - macOS: el audio del sistema necesita macOS 14.2 o posterior y el permiso de grabación de audio. Sin el permiso, el stream va en silencio.
-- macOS: la pantalla virtual usa una API privada de Apple (`CGVirtualDisplay`), que puede cambiar con una actualización del sistema. No tiene HDR.
+- macOS: la pantalla virtual usa una API privada de Apple (`CGVirtualDisplay`), que puede cambiar con una actualización del sistema. No tiene HDR. Si una actualización la rompe, Apollo avisa en la interfaz web.

@@ -11,9 +11,15 @@
   #include "../../../tests_common.h"
 
   // standard includes
+  #include <chrono>
   #include <cstdint>
+  #include <filesystem>
+  #include <fstream>
   #include <string>
   #include <vector>
+
+  // platform includes
+  #include <CoreGraphics/CoreGraphics.h>
 
   // local includes
   #include <src/platform/macos/virtual_display/virtual_display.h>
@@ -145,6 +151,101 @@ TEST(VirtualDisplayTest, NoDisplayMeansNoOp) {
   platf::vdisplay::set_primary(false);
   platf::vdisplay::remove(session_t {});
   EXPECT_EQ(platf::vdisplay::active_display(), 0u);
+}
+
+/**
+ * @brief Each status has its name.
+ */
+TEST(VirtualDisplayTest, StatusNames) {
+  EXPECT_EQ(platf::vdisplay::to_string(platf::vdisplay::status_e::unknown), "unknown");
+  EXPECT_EQ(platf::vdisplay::to_string(platf::vdisplay::status_e::ready), "ready");
+  EXPECT_EQ(platf::vdisplay::to_string(platf::vdisplay::status_e::unavailable), "unavailable");
+  EXPECT_EQ(platf::vdisplay::to_string(platf::vdisplay::status_e::failed), "failed");
+}
+
+/**
+ * @brief The build string is a single word: no spaces or line breaks.
+ */
+TEST(VirtualDisplayTest, OsBuildIsPlain) {
+  const auto build = detail::os_build();
+  EXPECT_FALSE(build.empty());
+  EXPECT_EQ(build.find_first_of(" \t\r\n"), std::string::npos);
+}
+
+/**
+ * @brief An invalid request does not change the status.
+ */
+TEST(VirtualDisplayTest, CreateRejectsZeroValuesKeepsStatus) {
+  const auto before = platf::vdisplay::status();
+  EXPECT_FALSE(platf::vdisplay::create(request_t {"uid", "name", 0, 1080, 60000}).has_value());
+  EXPECT_EQ(platf::vdisplay::status(), before);
+}
+
+namespace {
+  std::uint32_t online_display_count() {
+    CGDirectDisplayID ids[64];
+    uint32_t count = 0;
+    CGGetOnlineDisplayList(64, ids, &count);
+    return count;
+  }
+
+  std::filesystem::path unique_state_file() {
+    return std::filesystem::temp_directory_path() / ("apollo-vdisplay-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  }
+
+  void write_build(const std::filesystem::path &file, const std::string &build) {
+    std::ofstream out(file);
+    out << build << '\n';
+  }
+}  // namespace
+
+/**
+ * @brief When the state file already holds this macOS build, check returns ready and creates nothing.
+ */
+TEST(VirtualDisplayTest, CheckWithVerifiedBuildCreatesNothing) {
+  const auto build = detail::os_build();
+  ASSERT_FALSE(build.empty());
+
+  const auto file = unique_state_file();
+  write_build(file, build);
+
+  const auto before = online_display_count();
+  const auto result = platf::vdisplay::check(file);
+  std::error_code ec;
+  std::filesystem::remove(file, ec);
+
+  if (result == platf::vdisplay::status_e::unavailable) {
+    GTEST_SKIP() << "CGVirtualDisplay is not available on this macOS version";
+  }
+  EXPECT_EQ(result, platf::vdisplay::status_e::ready);
+  EXPECT_EQ(platf::vdisplay::status(), platf::vdisplay::status_e::ready);
+  EXPECT_EQ(platf::vdisplay::active_display(), 0u);
+  EXPECT_EQ(online_display_count(), before);
+}
+
+/**
+ * @brief An invalid create after a verified check does not remove the state file.
+ */
+TEST(VirtualDisplayTest, InvalidCreateKeepsVerification) {
+  const auto build = detail::os_build();
+  ASSERT_FALSE(build.empty());
+
+  const auto file = unique_state_file();
+  write_build(file, build);
+
+  const auto result = platf::vdisplay::check(file);
+  if (result == platf::vdisplay::status_e::unavailable) {
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    GTEST_SKIP() << "CGVirtualDisplay is not available on this macOS version";
+  }
+  EXPECT_EQ(result, platf::vdisplay::status_e::ready);
+
+  EXPECT_FALSE(platf::vdisplay::create(request_t {"uid", "name", 0, 720, 60000}).has_value());
+
+  std::error_code ec;
+  EXPECT_TRUE(std::filesystem::exists(file, ec));
+  std::filesystem::remove(file, ec);
 }
 
 #endif

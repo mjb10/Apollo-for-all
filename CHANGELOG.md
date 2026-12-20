@@ -17,6 +17,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - macOS: captura del audio del sistema sin driver, con Core Audio process taps (macOS 14.2 o posterior). Se usa cuando `audio_sink` está vacío. Portada de LizardByte/Sunshine#4209 y #6213.
 - `scripts/macos_build.sh test [filtro]`: compila y corre los tests en macOS.
 - macOS: pantalla virtual por stream con la resolución y la frecuencia del cliente, sin driver (opción `macos_virtual_display`, activada por defecto). Es la pantalla principal mientras hay un cliente conectado.
+- macOS: al arrancar, Apollo comprueba que la pantalla virtual siga funcionando y avisa en la interfaz web si una actualización de macOS la rompió.
 
 ### Cambiado
 

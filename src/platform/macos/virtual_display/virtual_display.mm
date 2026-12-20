@@ -13,8 +13,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -27,6 +31,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
+#import <sys/sysctl.h>
 
 // Private CoreGraphics interfaces. They are only declared here; the classes are obtained with NSClassFromString.
 @interface CGVirtualDisplayMode: NSObject
@@ -70,6 +75,8 @@ namespace platf::vdisplay {
     bool current_is_primary = false;  ///< Whether the virtual display is the primary one.
     std::atomic<std::uint32_t> active_id {0};  ///< Lock-free copy of current_id, 0 when unavailable.
     std::atomic<std::uint32_t> generation {0};  ///< Changes each time a display is created or removed, to ignore late notices from an older one.
+    std::atomic<status_e> current_status {status_e::unknown};  ///< Last known state of the virtual display feature.
+    std::filesystem::path verified_file;  ///< File given to the last call to check; empty if check was never called. Removed when creating a display fails, so the next start tests again. Protected by state_mutex.
 
     /**
      * @brief Let CoreGraphics process pending events. Harmless on threads without a run loop.
@@ -421,7 +428,8 @@ namespace platf::vdisplay {
       }
 
       const std::uint32_t id = current_id;
-      if (current_is_primary) {
+      // macOS may have made the display primary by itself, so the role is given back in that case too.
+      if (current_is_primary || CGMainDisplayID() == id) {
         set_primary_locked(false);
       }
       active_id.store(0);
@@ -439,20 +447,18 @@ namespace platf::vdisplay {
         BOOST_LOG(warning) << "Virtual display " << id << " is still online after removal";
       }
     }
-  }  // namespace
 
-  std::optional<session_t> create(const request_t &request) {
-    @autoreleasepool {
-      if (request.width == 0 || request.height == 0 || request.refresh_millihz == 0) {
-        BOOST_LOG(warning) << "Virtual display: invalid request " << request.width << "x" << request.height << " at " << request.refresh_millihz << " mHz";
-        return std::nullopt;
-      }
-
-      std::lock_guard<std::mutex> lock(state_mutex);
+    /**
+     * @brief Create the display and, if asked, make it primary. Caller holds state_mutex.
+     *        Updates current_status: unavailable if the private classes are missing, failed if macOS refused, ready otherwise.
+     * @param make_primary false for a test display: it is not made primary and active_display() stays 0.
+     */
+    std::optional<session_t> create_locked(const request_t &request, bool make_primary) {
       destroy_locked();  // Only one virtual display at a time.
 
       private_classes_t classes {};
       if (!load_private_classes(classes)) {
+        current_status.store(status_e::unavailable);
         return std::nullopt;
       }
 
@@ -464,6 +470,7 @@ namespace platf::vdisplay {
       const CGDirectDisplayID previous_main = CGMainDisplayID();
       CGVirtualDisplay *display = allocate_display(request, mode, classes, &descriptor);
       if (!display) {
+        current_status.store(status_e::failed);
         return std::nullopt;
       }
 
@@ -478,6 +485,7 @@ namespace platf::vdisplay {
         ++generation;
         [display release];
         [descriptor release];
+        current_status.store(status_e::failed);
         return std::nullopt;
       }
 
@@ -487,6 +495,7 @@ namespace platf::vdisplay {
         ++generation;
         [display release];
         [descriptor release];
+        current_status.store(status_e::failed);
         return std::nullopt;
       }
 
@@ -499,9 +508,11 @@ namespace platf::vdisplay {
       current_id = id;
       previous_primary = previous_main == id ? 0 : previous_main;
       current_is_primary = false;
-      active_id.store(id);
+      if (make_primary) {
+        active_id.store(id);
+      }
 
-      if (!set_primary_locked(true)) {
+      if (make_primary && !set_primary_locked(true)) {
         BOOST_LOG(warning) << "Virtual display " << id << " could not be made primary; continuing without it";
       }
 
@@ -520,7 +531,35 @@ namespace platf::vdisplay {
       BOOST_LOG(info) << "Virtual display " << id << ": " << pixel_width << "x" << pixel_height << " px, "
                       << points_width << " pt wide, " << real_refresh << " Hz, hiDPI " << (mode.hidpi ? "yes" : "no");
 
+      current_status.store(status_e::ready);
+
       return session_t {id, std::to_string(id)};
+    }
+
+    /**
+     * @brief create_locked, plus: if the display failed, forget the last verification so the next start tests again.
+     *        Caller holds state_mutex.
+     */
+    std::optional<session_t> create_checked(const request_t &request, bool make_primary) {
+      auto session = create_locked(request, make_primary);
+      const status_e now = current_status.load();
+      if (!session && (now == status_e::failed || now == status_e::unavailable) && !verified_file.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(verified_file, ec);  // Errors are ignored: the worst case is one extra test.
+      }
+      return session;
+    }
+  }  // namespace
+
+  std::optional<session_t> create(const request_t &request) {
+    @autoreleasepool {
+      if (request.width == 0 || request.height == 0 || request.refresh_millihz == 0) {
+        BOOST_LOG(warning) << "Virtual display: invalid request " << request.width << "x" << request.height << " at " << request.refresh_millihz << " mHz";
+        return std::nullopt;
+      }
+
+      std::lock_guard<std::mutex> lock(state_mutex);
+      return create_checked(request, true);
     }
   }
 
@@ -549,6 +588,80 @@ namespace platf::vdisplay {
     return active_id.load();
   }
 
+  std::string_view to_string(status_e status) {
+    switch (status) {
+      case status_e::unknown:
+        return "unknown";
+      case status_e::ready:
+        return "ready";
+      case status_e::unavailable:
+        return "unavailable";
+      case status_e::failed:
+        return "failed";
+    }
+    return "unknown";
+  }
+
+  status_e status() {
+    return current_status.load();
+  }
+
+  status_e check(const std::filesystem::path &state_file) {
+    @autoreleasepool {
+      std::lock_guard<std::mutex> lock(state_mutex);
+      verified_file = state_file;
+      if (current_id != 0) {
+        return current_status.load();  // Already created, so it was verified.
+      }
+
+      private_classes_t classes {};
+      if (!load_private_classes(classes)) {
+        current_status.store(status_e::unavailable);
+        BOOST_LOG(warning) << "Virtual display: unavailable on this macOS version; streams use the configured display";
+        return status_e::unavailable;
+      }
+
+      const std::string build = detail::os_build();
+      if (!build.empty()) {
+        std::ifstream in(state_file);  // No exceptions: a missing file just fails to open.
+        std::string verified;
+        if (in && std::getline(in, verified) && verified == build) {
+          current_status.store(status_e::ready);
+          BOOST_LOG(info) << "Virtual display: already verified on macOS build " << build;
+          return status_e::ready;
+        }
+      }
+
+      BOOST_LOG(info) << "Virtual display: testing it once per macOS version (build " << build << ")";
+      const request_t request {"apollo-self-check", "Apollo", 1280, 720, 60000};
+      bool works = false;
+      if (auto session = create_checked(request, false)) {
+        works = mode_matches(session->display_id, 1280, 720);
+        if (!works) {
+          BOOST_LOG(warning) << "Virtual display: the test display did not run at 1280x720";
+        }
+      }
+      destroy_locked();  // Always removed, whether the check worked or not.
+
+      if (!works) {
+        current_status.store(status_e::failed);
+        BOOST_LOG(warning) << "Virtual display: the test failed on macOS build " << build << "; it will be tested again on the next start";
+        return status_e::failed;
+      }
+
+      current_status.store(status_e::ready);
+      if (!build.empty()) {
+        std::ofstream out(state_file, std::ios::trunc);
+        out << build << '\n';
+        out.flush();
+        if (!out) {
+          BOOST_LOG(warning) << "Virtual display: could not save the check result in " << state_file.string();
+        }
+      }
+      return status_e::ready;
+    }
+  }
+
   namespace detail {
 
     display_mode_t choose_mode(std::uint32_t width, std::uint32_t height) {
@@ -567,6 +680,15 @@ namespace platf::vdisplay {
         hash *= 16777619u;
       }
       return hash == 0 ? 1 : hash;
+    }
+
+    std::string os_build() {
+      char build[64] {};
+      std::size_t size = sizeof(build) - 1;
+      if (sysctlbyname("kern.osversion", build, &size, nullptr, 0) != 0) {
+        return {};
+      }
+      return std::string(build);
     }
 
     std::vector<placement_t> arrange(const std::vector<placement_t> &displays, std::uint32_t primary) {
