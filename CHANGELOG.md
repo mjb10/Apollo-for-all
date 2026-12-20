@@ -4,9 +4,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.2.0] - 2026-12-20
+
 ### Agregado
 
 - macOS: streaming en HDR (HEVC Main10, BT.2100 PQ) cuando el cliente lo pide y la pantalla transmitida admite HDR. Necesita macOS 15 o posterior. Con la tapa cerrada, la pantalla virtual también se crea con HDR si el cliente lo pide.
+
+### Notas
+
+- HDR: el escritorio y las apps SDR se ven más oscuros que en SDR. Es normal: el contenido SDR va a un nivel fijo de blanco, por debajo del máximo de la pantalla del cliente. El brillo se ajusta en la pantalla del cliente.
+- HDR: para cambiar el HDR hay que cerrar la app en Moonlight y volver a abrirla (con la tapa abierta).
 
 ## [0.1.1] - 2026-12-20
 
