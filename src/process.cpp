@@ -384,6 +384,39 @@ namespace proc {
       }
     }
   #endif
+  #ifdef __APPLE__
+    if (config::video.macos_virtual_display) {
+      std::string device_name;
+      std::string device_uid;
+
+      if (_app.use_app_identity) {
+        device_name = _app.name;
+        device_uid = _app.per_client_app_identity ? launch_session->unique_id + _app.uuid : _app.uuid;
+      } else {
+        device_name = launch_session->device_name;
+        device_uid = launch_session->unique_id;
+      }
+
+      int target_fps = launch_session->fps ? launch_session->fps : 60000;
+      if (target_fps < 1000) {
+        target_fps *= 1000;
+      }
+      if (config::video.double_refreshrate) {
+        target_fps *= 2;
+      }
+
+      platf::vdisplay::request_t request {
+        device_uid,
+        device_name,
+        render_width,
+        render_height,
+        static_cast<std::uint32_t>(target_fps),
+      };
+
+      // The capture picks the display, so the one configured by the user is kept.
+      platf::vdisplay::follow(request);
+    }
+  #endif
 
     display_device::configure_display(config::video, *launch_session);
 
@@ -644,6 +677,9 @@ namespace proc {
 
   void proc_t::resume() {
     BOOST_LOG(info) << "Session resuming for app [" << _app_name << "].";
+  #ifdef __APPLE__
+    platf::vdisplay::set_client_connected(true);
+  #endif
 
     if (!_app.state_cmds.empty()) {
       auto exec_thread = std::thread([cmd_list = _app.state_cmds, app_working_dir = _app.working_dir, _env = _env]() mutable {
@@ -699,6 +735,9 @@ namespace proc {
     }
 
     BOOST_LOG(info) << "Session pausing for app [" << _app_name << "].";
+  #ifdef __APPLE__
+    platf::vdisplay::set_client_connected(false);
+  #endif
 
     if (!_app.state_cmds.empty()) {
       auto exec_thread = std::thread([cmd_list = _app.state_cmds, app_working_dir = _app.working_dir, _env = _env]() mutable {
@@ -822,6 +861,9 @@ namespace proc {
       platf::vdisplay::remove(*linux_vdisplay);
       linux_vdisplay.reset();
     }
+  #endif
+  #ifdef __APPLE__
+    platf::vdisplay::unfollow();
   #endif
 
     if (proc::proc.get_last_run_app_name().length() > 0 && has_run) {

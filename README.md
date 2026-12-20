@@ -197,7 +197,33 @@ See more details on the chocolatey package [here](https://community.chocolatey.o
 See **bins/** folder and search for the Appimage file.
 
 ### For MacOS
-*Work in progress*
+Apple Silicon (arm64) only. Download `Apollo-macos-arm64.dmg` from [Releases](https://github.com/mjb10/Apollo-for-all/releases), open it, then drag **Apollo** into **Applications**. It has to live in `/Applications`: the web UI files are looked up there.
+
+The published `.dmg` targets the macOS version it was built on (15.8), so it needs macOS 15.8 or newer. Build it yourself to target your own version.
+
+The app is signed with a self-signed certificate and is not notarized. If macOS refuses to open it, run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Apollo.app
+```
+
+Apollo runs in the background, without a Dock icon. Open the web UI at https://localhost:47990. When Apollo opens, it asks for each permission it needs: **Screen Recording** and **Accessibility** (in System Settings > Privacy & Security). After you grant Screen Recording, Apollo restarts by itself, because macOS applies that permission only on the next launch. If the app's signature changes (for example, after a new build), Apollo removes the old permissions once and asks again.
+
+Apollo also asks once for your **administrator password**, to keep the Mac awake with the lid closed when the charger is unplugged. It is optional. macOS shows the password dialog, and Apollo never sees the password. If you accept, Apollo installs `/etc/sudoers.d/apollo-lid-<uid>`, a rule that lets your user run only `pmset -a disablesleep 1` and `pmset -a disablesleep 0` without a password (`<uid>` is your numeric user id, from `id -u`). If you cancel, Apollo does not ask again; to be asked again, delete `~/.config/sunshine/macos_lid_permission`. To undo the rule, run `sudo rm /etc/sudoers.d/apollo-lid-<uid>`.
+
+Leave **Audio Sink** empty to stream the system audio, no driver needed. macOS asks for the **System Audio Recording** permission the first time Apollo starts, and without it the stream is silent. The Mac is muted while streaming unless the client also plays audio on the host. If you build it yourself, run `scripts/macos_build.sh cert` once before `package`: macOS ties the permissions to the signature, so a stable certificate keeps them across builds.
+
+When there is no real display to stream (lid closed and no other monitor), the app creates a virtual display with the client's resolution and refresh rate, and no driver is needed. With the lid open, it streams your real desktop. It switches by itself if you open or close the lid while streaming. You can turn this off in Configuration > Audio/Video with **Automatic Virtual Display (macOS)**.
+
+Limitations: no gamepad support, and the virtual display has no HDR.
+
+To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is installed outside the repo):
+
+```bash
+scripts/macos_build.sh all
+```
+
+The result is `bins/Apollo-macos-arm64.dmg`.
 
 ## Disclaimer
 

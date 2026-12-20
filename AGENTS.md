@@ -11,13 +11,15 @@ Guía para cualquier agente de IA que trabaje en este repositorio.
 - Binario: `sunshine`.
 - Captura en Linux: `wlgrab` (Wayland, requiere `wlr-export-dmabuf`), `kmsgrab` (KMS, requiere `cap_sys_admin`), `x11grab` y NvFBC.
 - Encoders: NVENC (CUDA), VAAPI y software.
-- En Windows ya existe un display virtual (driver SudoVDA). Este fork agrega uno para Linux (ver más abajo).
+- En Windows ya existe un display virtual (driver SudoVDA). Este fork agrega uno para Linux y otro para macOS (ver más abajo).
 
 ## Regla obligatoria: solo Docker
 
 - **Todo** el desarrollo, los builds y las pruebas se hacen **solo dentro del contenedor Docker `apollo-dev`**.
 - **Nada se instala ni se compila en el host.**
 - La imagen `apollo-dev:base` (una sola capa, unos 6.6 GB, base `ubuntu:22.04`) se borró al terminar el trabajo de la pantalla virtual (2026-12-18). Para volver a trabajar, recrear el contenedor desde cero (ver "Recrear el contenedor desde cero").
+
+**Excepción: macOS.** Un binario de macOS no se puede compilar en Docker, porque los contenedores son Linux. El build de macOS corre en el host con `scripts/macos_build.sh`, que no instala nada fuera del repo: todas las dependencias van en `.cache/` (ver "Build de macOS (.dmg)"). La única excepción es el certificado de firma: se crea una sola vez y vive fuera del repo.
 
 ### Layout del contenedor
 
@@ -118,6 +120,77 @@ Modos:
 
 linuxdeploy nunca se ejecuta como AppImage: el host (NixOS) registra los AppImage en binfmt_misc, y ese intérprete no existe en el contenedor. El script extrae el squashfs de linuxdeploy y ejecuta su `AppRun`.
 
+## Build de macOS (.dmg)
+
+Solo Apple Silicon (arm64). Alcanza con las Command Line Tools, sin Xcode. Todo lo hace `scripts/macos_build.sh`:
+
+```bash
+scripts/macos_build.sh cert        # una sola vez: crea el certificado de firma local
+scripts/macos_build.sh env         # micromamba + entorno conda-forge + miniupnpc, en .cache/
+scripts/macos_build.sh submodules
+scripts/macos_build.sh cmake
+scripts/macos_build.sh build
+scripts/macos_build.sh package     # Apollo.app firmado y bins/Apollo-macos-arm64.dmg
+scripts/macos_build.sh all         # los cinco pasos en orden (no incluye `cert`)
+scripts/macos_build.sh test        # compila y corre los tests; acepta un filtro de GoogleTest
+```
+
+`cert` no forma parte de `all`. Se corre una vez antes de `package`.
+
+Variables: `APOLLO_CACHE_DIR` (por defecto `<repo>/.cache`), `APOLLO_OUT_DIR` (por defecto `<repo>/bins`) y `APOLLO_SIGN_DIR` (por defecto `~/Library/Application Support/Apollo-for-all/signing`). Para compilar desde un clone (por ejemplo `.ramas/build-macos`), pasar `APOLLO_CACHE_DIR=<repo principal>/.cache`, así se reutiliza el entorno.
+
+| Ruta | Qué es |
+|---|---|
+| `.cache/micromamba/` | Binario de micromamba, su caché de paquetes y `condarc` (solo conda-forge). |
+| `.cache/macos-env/` | Entorno conda-forge: cmake 3.x, ninja, pkg-config, openssl, opus, nodejs y zlib. miniupnpc se compila desde fuente (no está en conda-forge) y se instala ahí, estático. |
+| `.cache/src/` | Fuentes de miniupnpc. |
+| `build/stage/Applications/Apollo.app` | App armada por `package`, antes de entrar al `.dmg`. |
+
+Decisiones y por qué:
+
+- **PATH limpio**: el script usa solo `.cache/macos-env/bin` y las rutas del sistema, así no se cuelan herramientas de Homebrew, MacPorts ni nvm.
+- **`cmake<4`**: Boost 1.89, que se baja con FetchContent, no configura con CMake 4.x (error de `source_group` en `libs/locale`).
+- **OpenSSL fijado**: `third-party/Simple-Web-Server` fuerza el OpenSSL de Homebrew si existe. El script fija `OPENSSL_INCLUDE_DIR`, `OPENSSL_SSL_LIBRARY` y `OPENSSL_CRYPTO_LIBRARY` al entorno.
+- **`MACOS_LINK_DIRECTORIES`**: `cmake/compile_definitions/macos.cmake` agregaba `/opt/homebrew/lib`, `/opt/local/lib` y `/usr/local/lib`. Ahora se puede reemplazar, y el script pasa solo la `lib` del entorno. También se ignoran esos prefijos con `CMAKE_IGNORE_PREFIX_PATH`.
+- **Boost estático y sin ICU** en Boost.Locale. ICU igual entra como dylib, porque la usa `libpsl` (dependencia de libcurl).
+- **Assets en `/Applications`**: la ruta de los assets se fija al compilar (`/Applications/Apollo.app/Contents/Resources/assets`). La app solo funciona instalada en `/Applications`.
+- **Dylibs**: `package` copia a `Contents/Frameworks` las dylibs que no son del sistema y reescribe las referencias a `@executable_path/../Frameworks`. La libc++ siempre es la del sistema.
+- **Sin rutas personales**: el script compila con `-ffile-prefix-map`, para que la carpeta de compilación (que lleva el nombre de usuario) no quede dentro del binario. `package` falla si algún archivo de la app contiene la carpeta personal.
+- **Versión mínima**: el binario apunta a la versión de macOS de la máquina de build, y `LSMinimumSystemVersion` sale de `CMAKE_OSX_DEPLOYMENT_TARGET`.
+- Correr el binario (incluso `--version`) crea `~/.config/sunshine/`. En pruebas automáticas, usar solo `--help`.
+- **Firma**: macOS ata los permisos a la firma. Una firma ad-hoc cambia en cada build y obliga a dar los permisos de nuevo. Con el certificado local, el requisito es siempre `identifier "io.github.apollo-for-all.apollo" and certificate leaf = H"..."`, así que los permisos se conservan entre versiones. El certificado es autofirmado, vence en diciembre de 2036, no está marcado como confiable y no sirve para distribuir la app. Está en un llavero aparte, que solo se agrega a la lista de búsqueda mientras se firma. Si el certificado no existe, `package` firma ad-hoc. No leer, copiar ni commitear esa carpeta: tiene la clave privada. Si se borra, hay que crear otro y volver a dar los permisos.
+
+El `.dmg` no se guarda en git (`bins/*.dmg` está en `.gitignore`): se publica en los releases de GitHub. Compilarlo desde el commit que se etiqueta, con el árbol limpio y `BRANCH=master BUILD_VERSION=<versión> COMMIT=<hash>`, para que la versión no salga como `0.0.0` ni `.dirty`. Antes de publicarlo, comprobar que no tenga datos personales.
+
+Audio en macOS:
+
+- Con `audio_sink` vacío se usa un tap global (`setupSystemTap` en `src/platform/macos/av_audio.mm`); con un nombre se usa AVFoundation (`setupMicrophone`).
+- El código sale de Sunshine (#4209, #6213). Conviene mantenerlo parecido para traer arreglos futuros.
+- Si falta el permiso, Core Audio no da error: entrega silencio.
+- `APOLLO_PUBLIC_AUDIO_TAP=1` hace visible el tap en Configuración de Audio MIDI, para depurar.
+
+Captura de pantalla en macOS:
+
+- Usa ScreenCaptureKit (`src/platform/macos/sc_capture.{h,mm}`), adaptado de Sunshine (#5511, #6160, #6214). Conviene mantenerlo parecido para traer arreglos futuros.
+- `AVCaptureScreenInput` se quitó: necesita un contexto OpenGL, que macOS no dio para una pantalla virtual con la tapa cerrada, y no vuelve a mostrar el cursor después de que una app lo oculta (LizardByte/Sunshine#3433).
+- Con la pantalla quieta no llegan cuadros. `capture()` repite el último cada 16 ms.
+- Toda espera a macOS tiene un límite. Si la captura falla durante 10 s seguidos, termina el stream (`capture_retry.h`).
+- En macOS la captura y la codificación corren en el mismo hilo (`encode_run_sync` en `src/video.cpp`).
+- Sin el permiso de grabación de pantalla, Apollo arranca con "Unable to find display or encoder during startup" y el cliente recibe el error 503. Si la app figura activada y aun así falla, el permiso quedó atado a otra firma: `tccutil reset All io.github.apollo-for-all.apollo` y volver a darlo. Apollo ya hace ese reset solo cuando cambia la firma (ver "Permisos en macOS").
+
+## Permisos en macOS
+
+- Al abrir, Apollo revisa la firma. Si falta el permiso de grabación de pantalla y la firma cambió respecto de la guardada en `~/.config/sunshine/macos_permissions`, corre `tccutil reset All io.github.apollo-for-all.apollo`, guarda la firma nueva y se vuelve a ejecutar. Es una vez por firma. No se hace en cada apertura: el permiso de pantalla recién vale en el arranque siguiente, así que nunca llegaría a tenerlo.
+- Después pide el permiso de pantalla. Cuando el usuario lo da, Apollo se reinicia solo. Lo detecta un proceso aparte (`--screen-permission-check`), porque macOS no actualiza la respuesta en un proceso que ya preguntó. Hay un solo reinicio automático por apertura.
+- También pide accesibilidad, si falta y el mouse o el teclado están activados.
+- Solo actúa si la app se abrió como app (`getppid() == 1`), no desde una terminal.
+- Código: `src/platform/macos/permissions.{h,mm}`.
+
+## Mensajes de control dañados en macOS
+
+- Un mensaje de control que no se puede verificar ("Failed to verify tag") se descarta y se anota en el registro, en vez de cortar el stream. Un mensaje incompleto se trata igual. El stream solo se corta si fallan 20 seguidos (`control_errors.h`, y `src/stream.cpp` dentro de `#ifdef __APPLE__`).
+- No se sabe por qué llegan dañados. En Linux y Windows no cambia.
+
 ## Flujo de subagentes y clones
 
 Un orquestador define tareas pequeñas y precisas. Los subagentes (Haiku) las implementan.
@@ -142,6 +215,7 @@ rm -rf .ramas/tarea-<x>
 
 ## Reglas de código
 
+- **Cada sistema operativo, independiente**: un cambio para un sistema no altera lo que compilan los demás. Va en `src/platform/<sistema>/` y en su archivo de CMake. Si hace falta tocar código compartido, va dentro de `#ifdef` de ese sistema. Para comprobarlo: `unifdef -U__APPLE__ <archivo>` (o la macro que corresponda) tiene que dar lo mismo antes y después del cambio. La web es común a los tres: lo de un sistema va detrás de una condición de plataforma (`platform === 'macos'`).
 - C++20, indentación de 2 espacios. El estilo está en `.clang-format` (en la raíz del repo).
 - Los builds usan `-DBUILD_WERROR=ON`: las advertencias son errores.
 - **Nueva opción de configuración**: hay que agregarla de forma consistente en todos estos lugares:
@@ -174,10 +248,39 @@ Otros puntos relacionados:
 - Opción de configuración `linux_virtual_display` (activada por defecto): se detecta sola y se usa en cada stream. Se puede desactivar en Configuración > Audio/Video.
 - `--install` del AppImage instala el helper en `/usr/local/libexec/apollo/` y una regla de sudoers en `/etc/sudoers.d/apollo-vdisplay`. En NixOS imprime el fragmento de `security.sudo.extraRules`.
 
+## Display virtual en macOS
+
+Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_client_connected`, `refresh`, `create`, `remove`, `active_display`, `check`). Lo usa `src/process.cpp` dentro de `#ifdef __APPLE__` y `src/platform/macos/input.cpp`.
+
+- Regla de decisión en `detail::wants_virtual`: con la tapa abierta nunca se crea la pantalla virtual. Con la tapa cerrada, solo si no hay otro monitor. En una Mac sin tapa, solo si no hay ningún monitor.
+- La decide un hilo propio, no el stream. Así el escritorio real vuelve aunque el stream se trabe.
+- `active_display()` se publica cuando la pantalla está conectada y con su modo. La captura espera hasta 3 s a que ScreenCaptureKit la ofrezca.
+- macOS actualiza la lista de pantallas de un proceso solo si su hilo principal atiende eventos de AppKit. Si no, la segunda pantalla virtual no aparece en `CGGetOnlineDisplayList`, aunque otros procesos la vean. Por eso `mainThreadLoop` llama siempre a `platf::ui::process_events()`, y un programa de prueba tiene que hacer lo mismo.
+- El orden al quitarla importa: primero se quita la pantalla y después se suelta el pedido de no dormir.
+- `src/platform/macos/power.{h,mm}` maneja la tapa y el sueño, y el proceso guardián (`--lid-guardian`) restaura el sueño normal si Apollo se cae.
+- El pedido al kernel de no dormir no se refleja en `AppleClamshellCausesSleep`. Por eso solo se comprueba cerrando la tapa.
+- `package` reescribe en las dylibs la ruta del entorno de build (`relocate_dylibs`).
+- Usa la clase privada `CGVirtualDisplay`, cargada por `NSClassFromString`. Cualquier fallo se loguea y se sigue con la pantalla configurada.
+- `vendorID` y `serialNum` no pueden ser 0. El serial sale de la identidad del cliente, igual que en Linux.
+- Los cambios de disposición usan `kCGConfigureForAppOnly`, así macOS los deshace si Apollo termina.
+- La pantalla pertenece al proceso, por eso no hace falta archivo de estado.
+- Los tests unitarios cubren solo las funciones puras, porque crear una pantalla cambia el escritorio de quien los corre.
+- Después de aplicar un modo hay que verificarlo: macOS puede elegir otro (con 3840x2160 sin Retina eligió 1920x1080). Por eso `create` comprueba los píxeles y, si no coinciden, elige el modo de forma explícita.
+- `CGDisplayIsOnline` devuelve -1, y no 0, para un ID que no existe. Para saber si una pantalla sigue ahí hay que mirar `CGGetOnlineDisplayList`.
+- Para pruebas reales con una app suelta que necesita el permiso de grabación de pantalla, ponerla en `.cache/` y no en `/tmp`: macOS no reconoce las apps en carpetas temporales y Ajustes no puede guardarles el permiso. Esas apps de prueba se firman ad-hoc: recompilarlas cambia la firma, y hay que volver a dar el permiso.
+- Las pruebas con una app suelta abierta con `open` no pueden escribir en archivos creados antes desde la terminal: hay que borrarlos primero.
+- Revisión al arrancar (`check`, llamada desde `src/main.cpp`): crea la pantalla de prueba solo si cambió la versión de compilación de macOS respecto de la guardada en `~/.config/sunshine/macos_vdisplay_check` (borrar ese archivo fuerza la prueba). El estado llega a la web en `macosVdisplayStatus` de `/api/config` y `config.html` lo borra antes de guardar. Una falla al crear la pantalla, en la prueba o en un stream, borra ese archivo, y el próximo arranque vuelve a probar.
+- Permiso de administrador: con la tapa cerrada y sin cargador, `powerd` borra al desenchufar la marca del kernel que usa `prevent_lid_sleep`, y la Mac se duerme en el acto. Sin privilegios no hay forma de evitarlo. Por eso `power::block_sleep` usa `pmset -a disablesleep`, que requiere el permiso de administrador de `src/platform/macos/lid_permission.{h,mm}`.
+- La contraseña la pide la ventana de macOS, una sola vez; Apollo no la ve. Instala `/etc/sudoers.d/apollo-lid-<uid>`, que deja correr sin contraseña solo `/usr/bin/pmset -a disablesleep 1` y `... 0`.
+- `disablesleep` solo se activa con un stream en uso y la tapa cerrada, y nunca con batería en 5% o menos. Como queda guardado en el sistema aunque se reinicie la Mac, antes se crea `~/.config/sunshine/macos_sleep_blocked`. La borran el fin del stream, abrir la tapa, el proceso guardián y el arranque siguiente de Apollo.
+- Nunca correr en pruebas automáticas el binario con `--lid-permission` (abre la ventana de contraseña) ni llamar a `block_sleep`.
+
 ## Secretos
 
 - **Nunca** leer ni copiar secretos (`.env`, claves, tokens, credenciales) a la sesión, a archivos o a commits.
 - Si un comando o una herramienta bloquea el acceso a un secreto, no lo esquivar por otro camino: informar al usuario.
+- Antes de un push, revisar que los commits nuevos no tengan datos personales (nombre de usuario, rutas `/Users/...` o `/home/...`, correo, IP) en los archivos, los mensajes, el autor ni los binarios. Al mergear entra todo el historial de la rama, no solo el estado final.
+- Autor de los commits: usar la dirección `noreply` de GitHub, no un correo personal.
 
 ## Referencias
 

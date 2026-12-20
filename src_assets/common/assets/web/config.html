@@ -56,6 +56,7 @@
         :config="config"
         :platform="platform"
         :vdisplay="vdisplayStatus"
+        :macos-vdisplay="macosVdisplayStatus"
       >
       </audio-video>
 
@@ -137,6 +138,7 @@
         config: null,
         currentTab: "general",
         vdisplayStatus: "1",
+        macosVdisplayStatus: "unknown",
         global_prep_cmd: [],
         global_state_cmd: [],
         server_cmd: [],
@@ -214,6 +216,7 @@
               "minimum_fps_target": 0,
               "isolated_virtual_display_option": "disabled",
               "linux_virtual_display": "enabled",
+              "macos_virtual_display": "enabled",
             },
           },
           {
@@ -361,6 +364,8 @@
 
           this.vdisplayStatus = this.config.vdisplayStatus;
           delete this.config.vdisplayStatus;
+          this.macosVdisplayStatus = this.config.macosVdisplayStatus || "unknown";
+          delete this.config.macosVdisplayStatus;
 
           fallbackDisplayModeCache = this.config.fallback_mode || "";
 

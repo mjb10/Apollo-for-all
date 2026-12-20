@@ -14,6 +14,7 @@ const props = defineProps([
   'platform',
   'config',
   'vdisplay',
+  'macosVdisplay',
   'min_fps_factor',
 ])
 
@@ -178,6 +179,26 @@ const validateFallbackMode = (event) => {
               default="true"
               v-if="platform === 'linux'"
     ></Checkbox>
+
+    <!-- macOS Virtual Display -->
+    <Checkbox class="mb-3"
+              id="macos_virtual_display"
+              locale-prefix="config"
+              v-model="config.macos_virtual_display"
+              default="true"
+              v-if="platform === 'macos'"
+    ></Checkbox>
+
+    <!-- macOS Virtual Display check result -->
+    <div class="alert alert-success" v-if="platform === 'macos' && macosVdisplay === 'ready'">
+      <i class="fa-solid fa-xl fa-circle-info"></i> {{ $t('config.macos_virtual_display_ready') }}
+    </div>
+    <div class="alert alert-warning" v-if="platform === 'macos' && macosVdisplay === 'unavailable'">
+      <i class="fa-solid fa-xl fa-circle-info"></i> {{ $t('config.macos_virtual_display_unavailable') }}
+    </div>
+    <div class="alert alert-warning" v-if="platform === 'macos' && macosVdisplay === 'failed'">
+      <i class="fa-solid fa-xl fa-circle-info"></i> {{ $t('config.macos_virtual_display_failed') }}
+    </div>
 
     <!-- SudoVDA Driver Status -->
     <div class="alert" :class="[vdisplay ? 'alert-warning' : 'alert-success']" v-if="platform === 'windows'">

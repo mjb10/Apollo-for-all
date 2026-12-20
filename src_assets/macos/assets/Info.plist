@@ -8,5 +8,7 @@
   <string>Sunshine</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>This app requires access to your microphone to stream audio.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>This app requires access to system audio to stream it.</string>
 </dict>
 </plist>

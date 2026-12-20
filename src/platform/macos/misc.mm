@@ -27,13 +27,18 @@
 
 // local includes
 #include "misc.h"
+#include "src/config.h"
 #include "src/entry_handler.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/platform/macos/av_audio.h"
+#include "src/platform/macos/lid_permission.h"
+#include "src/platform/macos/permissions.h"
+#include "src/platform/macos/power.h"
 
 using namespace std::literals;
 namespace fs = std::filesystem;
-namespace bp = boost::process;
+namespace bp = boost::process::v1;
 
 namespace platf {
 
@@ -76,12 +81,40 @@ namespace platf {
         !CGPreflightScreenCaptureAccess()) {
       BOOST_LOG(error) << "No screen capture permission!"sv;
       BOOST_LOG(error) << "Please activate it in 'System Preferences' -> 'Privacy' -> 'Screen Recording'"sv;
+#ifndef SUNSHINE_TESTS
+      // A permission given to another signature never matches again: macOS has to forget it first
+      permissions::forget_stale(appdata() / "macos_permissions");
+#endif
       CGRequestScreenCaptureAccess();
+#ifndef SUNSHINE_TESTS
+      permissions::restart_when_granted();
+#endif
       return nullptr;
     }
 #pragma clang diagnostic pop
     // Record that we determined that we have the screen capture permission.
     screen_capture_allowed = true;
+
+#ifndef SUNSHINE_TESTS
+    permissions::remember(appdata() / "macos_permissions");
+    if (config::input.keyboard || config::input.mouse) {
+      permissions::request_accessibility();
+    }
+    if (config::video.macos_virtual_display) {
+      lid_permission::request(appdata() / "macos_lid_permission");
+    }
+
+    // Ask for the system audio permission now. Otherwise macOS would ask on the first stream,
+    // when maybe nobody is in front of the Mac.
+    if (config::audio.stream && config::audio.sink.empty()) {
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (!request_system_audio_permission()) {
+          BOOST_LOG(warning) << "System audio permission was not granted or the audio tap could not be created"sv;
+        }
+      });
+    }
+#endif
+
     return std::make_unique<deinit_t>();
   }
 
@@ -220,11 +253,12 @@ namespace platf {
   }
 
   void streaming_will_start() {
-    // Nothing to do
+    power::wake_display();
+    power::keep_display_on(true);
   }
 
   void streaming_will_stop() {
-    // Nothing to do
+    power::keep_display_on(false);
   }
 
   void restart_on_exit() {

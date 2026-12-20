@@ -557,6 +557,15 @@ namespace platf {
     virtual int set_sink(const std::string &sink) = 0;
 
     virtual std::unique_ptr<mic_t> microphone(const std::uint8_t *mapping, int channels, std::uint32_t sample_rate, std::uint32_t frame_size) = 0;
+#ifdef __APPLE__
+    /**
+     * @brief Set whether the host keeps playing audio during capture.
+     * macOS mutes the speakers from the capture itself, so it must know this before calling microphone().
+     * Linux and Windows handle it with the virtual sink.
+     * @param enabled True to keep the host audible.
+     */
+    virtual void set_host_audio_enabled(bool enabled) = 0;
+#endif
 
     /**
      * @brief Check if the audio sink is available in the system.

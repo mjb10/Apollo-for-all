@@ -37,6 +37,9 @@
 #ifdef __linux__
   #include "platform/linux/virtual_display/virtual_display.h"
 #endif
+#ifdef __APPLE__
+  #include "platform/macos/virtual_display/virtual_display.h"
+#endif
 
 #define VIRTUAL_DISPLAY_UUID "8902CB19-674A-403D-A587-41B092E900BA"
 #define FALLBACK_DESKTOP_UUID "EAAC6159-089A-46A9-9E24-6436885F6610"

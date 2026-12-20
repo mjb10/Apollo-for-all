@@ -24,6 +24,9 @@ namespace config {
     bool limit_framerate;
     bool double_refreshrate;
     bool linux_virtual_display;  ///< Linux: create a virtual display automatically for each stream
+#ifdef __APPLE__
+    bool macos_virtual_display;  ///< macOS: create a virtual display automatically for each stream
+#endif
     // ffmpeg params
     int qp;  // higher == more compression and less quality
 

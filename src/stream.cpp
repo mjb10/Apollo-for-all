@@ -32,6 +32,9 @@ extern "C" {
 #include "stream.h"
 #include "sync.h"
 #include "system_tray.h"
+#ifdef __APPLE__
+  #include "platform/macos/control_errors.h"
+#endif
 #include "thread_safe.h"
 #include "utility.h"
 
@@ -409,6 +412,9 @@ namespace stream {
 
       platf::feedback_queue_t feedback_queue;
       safe::mail_raw_t::event_t<video::hdr_info_t> hdr_queue;
+#ifdef __APPLE__
+      platf::control_errors_t errors;  // Messages that could not be verified
+#endif
     } control;
 
     std::uint32_t launch_session_id;
@@ -1065,6 +1071,19 @@ namespace stream {
         return;
       }
 
+#ifdef __APPLE__
+      // payload starts 2 bytes after the header start, and length counts from the byte after it,
+      // so the message needs length + 4 bytes from the header start; the packet has payload.size() + 2
+      if (payload.size() + 2 < static_cast<std::size_t>(length) + 4) {
+        if (!session->control.errors.failed()) {
+          BOOST_LOG(warning) << "Dropped a control message that arrived incomplete"sv;
+          return;
+        }
+        BOOST_LOG(error) << "Too many control messages in a row arrived incomplete"sv;
+        session::stop(*session);
+        return;
+      }
+#endif
       auto tagged_cipher_length = length - 4;
       std::string_view tagged_cipher {(char *) header->payload(), (size_t) tagged_cipher_length};
 
@@ -1094,11 +1113,21 @@ namespace stream {
       if (cipher.decrypt(tagged_cipher, plaintext, &iv)) {
         // something went wrong :(
 
+#ifdef __APPLE__
+        // One damaged message must not end the stream: drop it, and give up only if none can be verified
+        if (!session->control.errors.failed()) {
+          BOOST_LOG(warning) << "Dropped a control message that could not be verified: sequence "sv << seq << ", "sv << tagged_cipher_length << " bytes, "sv << session->control.errors.in_a_row() << " in a row, "sv << session->control.errors.total() << " in this session"sv;
+          return;
+        }
+#endif
         BOOST_LOG(error) << "Failed to verify tag"sv;
 
         session::stop(*session);
         return;
       }
+#ifdef __APPLE__
+      session->control.errors.ok();
+#endif
 
       auto type = *(std::uint16_t *) plaintext.data();
       std::string_view next_payload {(char *) plaintext.data() + 4, plaintext.size() - 4};
