@@ -38,13 +38,20 @@
       return screen.localizedName;
     }
   }
-  return nil;
+  // NSScreen may not know a newly created display yet. Never return nil here:
+  // a nil value inside the @{} literal in displayNames throws and aborts the process.
+  return [NSString stringWithFormat:@"Display %u", displayID];
 }
 
 - (id)initWithDisplay:(CGDirectDisplayID)displayID frameRate:(int)frameRate {
   self = [super init];
 
   CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
+  if (!mode) {
+    // The display no longer exists. Nothing else can be read from it.
+    [self release];
+    return nil;
+  }
 
   self.displayID = displayID;
   self.pixelFormat = kCVPixelFormatType_32BGRA;

@@ -18,6 +18,7 @@
 #include "src/input.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/platform/macos/virtual_display/virtual_display.h"
 #include "src/utility.h"
 
 /**
@@ -31,7 +32,8 @@ namespace platf {
 
   struct macos_input_t {
   public:
-    CGDirectDisplayID display {};
+    CGDirectDisplayID display {};  // display that receives input now
+    CGDirectDisplayID configured_display {};  // display chosen at startup (the configured one, or the main one)
     CGFloat displayScaling {};
     CGEventSourceRef source {};
 
@@ -324,6 +326,39 @@ const KeyCodeMap kKeyCodesMap[] = {
     };
   }
 
+  /**
+   * @brief Ratio between the points of a display and the pixels of its current mode.
+   * @return 1.0 if the display or its mode cannot be read.
+   */
+  static CGFloat display_scaling(CGDirectDisplayID display) {
+    const CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
+    if (!mode) {
+      return 1.0;
+    }
+    const auto pixel_width = CGDisplayModeGetPixelWidth(mode);
+    CFRelease(mode);
+    if (pixel_width == 0) {
+      return 1.0;
+    }
+    return ((CGFloat) CGDisplayPixelsWide(display)) / ((CGFloat) pixel_width);
+  }
+
+  /**
+   * @brief Points input to the virtual display while it is streamed, and back to the configured display otherwise.
+   * @note Called on every mouse event, so it must stay cheap: nothing is done unless the target changed.
+   */
+  static void update_display(macos_input_t *input) {
+    const auto active = vdisplay::active_display();
+    const CGDirectDisplayID target = active != 0 ? static_cast<CGDirectDisplayID>(active) : input->configured_display;
+    if (target == input->display) {
+      return;
+    }
+
+    input->display = target;
+    input->displayScaling = display_scaling(target);
+    BOOST_LOG(info) << "Mouse input now goes to display "sv << target;
+  }
+
   void post_mouse(
     input_t &input,
     const CGMouseButton button,
@@ -335,6 +370,7 @@ const KeyCodeMap kKeyCodesMap[] = {
     BOOST_LOG(debug) << "mouse_event: "sv << button << ", type: "sv << type << ", location:"sv << raw_location.x << ":"sv << raw_location.y << " click_count: "sv << click_count;
 
     const auto macos_input = static_cast<macos_input_t *>(input.get());
+    update_display(macos_input);
     const auto display = macos_input->display;
     const auto event = macos_input->mouse_event;
 
@@ -397,6 +433,7 @@ const KeyCodeMap kKeyCodesMap[] = {
     const float y
   ) {
     const auto macos_input = static_cast<macos_input_t *>(input.get());
+    update_display(macos_input);
     const auto scaling = macos_input->displayScaling;
     const auto display = macos_input->display;
 
@@ -547,10 +584,10 @@ const KeyCodeMap kKeyCodesMap[] = {
       }
     }
 
+    macos_input->configured_display = macos_input->display;
+
     // Input coordinates are based on the virtual resolution not the physical, so we need the scaling factor
-    const CGDisplayModeRef mode = CGDisplayCopyDisplayMode(macos_input->display);
-    macos_input->displayScaling = ((CGFloat) CGDisplayPixelsWide(macos_input->display)) / ((CGFloat) CGDisplayModeGetPixelWidth(mode));
-    CFRelease(mode);
+    macos_input->displayScaling = display_scaling(macos_input->display);
 
     macos_input->source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
 

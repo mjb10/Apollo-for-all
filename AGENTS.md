@@ -11,7 +11,7 @@ Guía para cualquier agente de IA que trabaje en este repositorio.
 - Binario: `sunshine`.
 - Captura en Linux: `wlgrab` (Wayland, requiere `wlr-export-dmabuf`), `kmsgrab` (KMS, requiere `cap_sys_admin`), `x11grab` y NvFBC.
 - Encoders: NVENC (CUDA), VAAPI y software.
-- En Windows ya existe un display virtual (driver SudoVDA). Este fork agrega uno para Linux (ver más abajo).
+- En Windows ya existe un display virtual (driver SudoVDA). Este fork agrega uno para Linux y otro para macOS (ver más abajo).
 
 ## Regla obligatoria: solo Docker
 
@@ -218,6 +218,19 @@ Otros puntos relacionados:
 - La captura acepta un nombre de salida (por ejemplo `HDMI-A-1`) además del índice numérico (wlgrab, kmsgrab, x11grab y `video.cpp`). Un nombre desconocido falla en vez de caer a otra salida, así el sondeo de encoders elige uno que pueda capturar esa GPU.
 - Opción de configuración `linux_virtual_display` (activada por defecto): se detecta sola y se usa en cada stream. Se puede desactivar en Configuración > Audio/Video.
 - `--install` del AppImage instala el helper en `/usr/local/libexec/apollo/` y una regla de sudoers en `/etc/sudoers.d/apollo-vdisplay`. En NixOS imprime el fragmento de `security.sudo.extraRules`.
+
+## Display virtual en macOS
+
+Código en `src/platform/macos/virtual_display/` (`create`, `remove`, `set_primary`, `active_display`). Lo usa `src/process.cpp` dentro de `#ifdef __APPLE__` y `src/platform/macos/input.cpp`.
+
+- Usa la clase privada `CGVirtualDisplay`, cargada por `NSClassFromString`. Cualquier fallo se loguea y se sigue con la pantalla configurada.
+- `vendorID` y `serialNum` no pueden ser 0. El serial sale de la identidad del cliente, igual que en Linux.
+- Los cambios de disposición usan `kCGConfigureForAppOnly`, así macOS los deshace si Apollo termina.
+- La pantalla pertenece al proceso, por eso no hace falta archivo de estado.
+- Los tests unitarios cubren solo las funciones puras, porque crear una pantalla cambia el escritorio de quien los corre.
+- Después de aplicar un modo hay que verificarlo: macOS puede elegir otro (con 3840x2160 sin Retina eligió 1920x1080). Por eso `create` comprueba los píxeles y, si no coinciden, elige el modo de forma explícita.
+- `CGDisplayIsOnline` devuelve -1, y no 0, para un ID que no existe. Para saber si una pantalla sigue ahí hay que mirar `CGGetOnlineDisplayList`.
+- Para pruebas reales con una app suelta que necesita el permiso de grabación de pantalla, ponerla en `.cache/` y no en `/tmp`: macOS no reconoce las apps en carpetas temporales y Ajustes no puede guardarles el permiso. Recompilarla cambia la firma ad-hoc, y hay que volver a dar el permiso.
 
 ## Secretos
 

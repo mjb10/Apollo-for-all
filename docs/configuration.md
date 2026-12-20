@@ -1086,6 +1086,34 @@ editing the `conf` file in a text editor. Use the examples as reference.
 </table>
 
 
+### macos_virtual_display
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Automatically create a virtual display with the client's resolution and refresh rate for every
+            stream, without installing any driver. While a client is connected, the virtual display is the
+            main display, the one with the menu bar. When all clients disconnect,
+            the real display becomes the main one again, and the virtual display is removed when the streamed
+            app quits. From 1600 pixels of height (4K, iPad, MacBook) it uses Retina (2x) mode so the interface
+            is not tiny, while the image keeps the client's pixels. It relies on the private `CGVirtualDisplay`
+            class of macOS, which a system update may break; if the display cannot be created, Apollo streams
+            the configured display. HDR is not supported, and only one virtual display exists at a time.
+            @note{Applies to macOS only.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}enabled@endcode</td>
+    </tr>
+    <tr>
+        <td>disabled</td>
+        <td>Stream the configured display, without creating a virtual one.</td>
+    </tr>
+</table>
+
+
 ### dd_configuration_option
 
 <table>

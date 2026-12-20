@@ -179,6 +179,15 @@ const validateFallbackMode = (event) => {
               v-if="platform === 'linux'"
     ></Checkbox>
 
+    <!-- macOS Virtual Display -->
+    <Checkbox class="mb-3"
+              id="macos_virtual_display"
+              locale-prefix="config"
+              v-model="config.macos_virtual_display"
+              default="true"
+              v-if="platform === 'macos'"
+    ></Checkbox>
+
     <!-- SudoVDA Driver Status -->
     <div class="alert" :class="[vdisplay ? 'alert-warning' : 'alert-success']" v-if="platform === 'windows'">
       <i class="fa-solid fa-xl fa-circle-info"></i> SudoVDA Driver status: {{currentDriverStatus}}

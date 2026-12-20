@@ -16,6 +16,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - `bins/Apollo-macos-arm64.dmg`: `Apollo.app` con firma ad-hoc y sus dylibs dentro del bundle. Se instala en `/Applications`.
 - macOS: captura del audio del sistema sin driver, con Core Audio process taps (macOS 14.2 o posterior). Se usa cuando `audio_sink` está vacío. Portada de LizardByte/Sunshine#4209 y #6213.
 - `scripts/macos_build.sh test [filtro]`: compila y corre los tests en macOS.
+- macOS: pantalla virtual por stream con la resolución y la frecuencia del cliente, sin driver (opción `macos_virtual_display`, activada por defecto). Es la pantalla principal mientras hay un cliente conectado.
 
 ### Cambiado
 
@@ -34,3 +35,4 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - Tests de pairing y de EDID corregidos.
 - macOS: `misc.mm` usa `boost::process::v1` (Boost 1.89), y `input.cpp` ya no usa un array de largo variable.
 - macOS: las advertencias de variables y capturas sin usar que solo da clang en el código compartido ya no cortan el build (se ajusta en `cmake/compile_definitions/macos.cmake`).
+- macOS: la lista de pantallas ya no tira abajo el proceso si aparece una pantalla que todavía no tiene nombre.
