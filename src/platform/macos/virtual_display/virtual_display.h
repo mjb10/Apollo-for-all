@@ -58,6 +58,7 @@ namespace platf::vdisplay {
     std::uint32_t width;  ///< Pixels.
     std::uint32_t height;  ///< Pixels.
     std::uint32_t refresh_millihz;  ///< e.g. 60000, 59940, 120000
+    bool hdr = false;  ///< The client asked for HDR: the display is created with HDR headroom.
   };
 
   /**
@@ -138,6 +139,12 @@ namespace platf::vdisplay {
      * @brief Stable non-zero serial for a client identity, so macOS remembers each client's display settings.
      */
     std::uint32_t serial_from_uid(std::string_view uid);
+
+    /**
+     * @brief Value for the undocumented transferFunction of CGVirtualDisplayMode. 1 gives the display HDR headroom
+     *        (EDR 5 on macOS 15.8, tested on 2026-12-20); 0 is SDR. 2 to 4 gave SDR too.
+     */
+    std::uint32_t transfer_function(bool hdr);
 
     /**
      * @brief Shift every display so that `primary` ends at (0, 0), which is what makes it primary in macOS.

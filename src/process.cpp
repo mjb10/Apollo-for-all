@@ -412,6 +412,7 @@ namespace proc {
         render_height,
         static_cast<std::uint32_t>(target_fps),
       };
+      request.hdr = launch_session->enable_hdr;
 
       // The capture picks the display, so the one configured by the user is kept.
       platf::vdisplay::follow(request);

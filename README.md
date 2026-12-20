@@ -197,7 +197,7 @@ See more details on the chocolatey package [here](https://community.chocolatey.o
 See **bins/** folder and search for the Appimage file.
 
 ### For MacOS
-Apple Silicon (arm64) only. Download `Apollo-macos-arm64.dmg` from [Releases](https://github.com/mjb10/Apollo-for-all/releases), open it, then drag **Apollo** into **Applications**. It has to live in `/Applications`: the web UI files are looked up there.
+Apple Silicon (arm64) only. Download `Apollo-macos-arm64-<version>.dmg` from [Releases](https://github.com/mjb10/Apollo-for-all/releases), open it, then drag **Apollo** into **Applications**. It has to live in `/Applications`: the web UI files are looked up there.
 
 The published `.dmg` targets the macOS version it was built on (15.8), so it needs macOS 15.8 or newer. Build it yourself to target your own version.
 
@@ -215,7 +215,9 @@ Leave **Audio Sink** empty to stream the system audio, no driver needed. macOS a
 
 When there is no real display to stream (lid closed and no other monitor), the app creates a virtual display with the client's resolution and refresh rate, and no driver is needed. With the lid open, it streams your real desktop. It switches by itself if you open or close the lid while streaming. You can turn this off in Configuration > Audio/Video with **Automatic Virtual Display (macOS)**.
 
-Limitations: no gamepad support, and the virtual display has no HDR.
+Limitations: no gamepad support. HDR needs macOS 15 or later and a display that supports HDR, such as the built-in display of a MacBook Pro; with the lid closed, the virtual display gets HDR when the client asks for it.
+
+HDR: turn it on in Moonlight's video settings. To switch HDR on or off, quit the app in Moonlight and start it again (open the lid first). The desktop looks darker in HDR than in SDR; that is normal, and the brightness is set on the client's display.
 
 To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is installed outside the repo):
 

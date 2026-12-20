@@ -160,7 +160,7 @@ Decisiones y por qué:
 - Correr el binario (incluso `--version`) crea `~/.config/sunshine/`. En pruebas automáticas, usar solo `--help`.
 - **Firma**: macOS ata los permisos a la firma. Una firma ad-hoc cambia en cada build y obliga a dar los permisos de nuevo. Con el certificado local, el requisito es siempre `identifier "io.github.apollo-for-all.apollo" and certificate leaf = H"..."`, así que los permisos se conservan entre versiones. El certificado es autofirmado, vence en diciembre de 2036, no está marcado como confiable y no sirve para distribuir la app. Está en un llavero aparte, que solo se agrega a la lista de búsqueda mientras se firma. Si el certificado no existe, `package` firma ad-hoc. No leer, copiar ni commitear esa carpeta: tiene la clave privada. Si se borra, hay que crear otro y volver a dar los permisos.
 
-El `.dmg` no se guarda en git (`bins/*.dmg` está en `.gitignore`): se publica en los releases de GitHub. Compilarlo desde el commit que se etiqueta, con el árbol limpio y `BRANCH=master BUILD_VERSION=<versión> COMMIT=<hash>`, para que la versión no salga como `0.0.0` ni `.dirty`. Antes de publicarlo, comprobar que no tenga datos personales.
+El `.dmg` no se guarda en git (`bins/*.dmg` está en `.gitignore`): se publica en los releases de GitHub. Compilarlo desde el commit que se etiqueta, con el árbol limpio y `BRANCH=master BUILD_VERSION=<versión> COMMIT=<hash>`, para que la versión no salga como `0.0.0` ni `.dirty`. Antes de publicarlo, comprobar que no tenga datos personales. Al publicarlo, se renombra con la versión: `Apollo-macos-arm64-<versión>.dmg`.
 
 Audio en macOS:
 
@@ -190,6 +190,19 @@ Captura de pantalla en macOS:
 
 - Un mensaje de control que no se puede verificar ("Failed to verify tag") se descarta y se anota en el registro, en vez de cortar el stream. Un mensaje incompleto se trata igual. El stream solo se corta si fallan 20 seguidos (`control_errors.h`, y `src/stream.cpp` dentro de `#ifdef __APPLE__`).
 - No se sabe por qué llegan dañados. En Linux y Windows no cambia.
+
+## HDR en macOS
+
+- Cuándo hay HDR: el cliente lo pide (`dynamicRange`), macOS es 15 o posterior y la pantalla que se transmite admite HDR (su `maximumPotentialExtendedDynamicRangeColorComponentValue` es mayor que 1). Si no se cumple, el stream sigue en SDR. La pantalla de una MacBook Pro con pantalla XDR lo admite.
+- Captura: ScreenCaptureKit con `captureDynamicRange = SCCaptureDynamicRangeHDRCanonicalDisplay` y espacio de color `kCGColorSpaceITUR_2100_PQ` (propiedad `hdr` de `SCCapture`). Si macOS rechaza el HDR, la captura vuelve sola a SDR.
+- Conversión: si el cuadro no es 10 bits 4:2:0 con primarios BT.2020, transferencia PQ y matriz BT.2020, `hdr::converter_t` lo convierte en la GPU con `VTPixelTransferSession`. Si la conversión falla, se manda el cuadro original. El registro muestra una vez qué formato entrega macOS ("HDR capture delivers ...").
+- Metadatos (`get_hdr_metadata`): primarios BT.2020 y blanco D65, como en Windows; brillo máximo 1000 nits, mínimo 0,005 nits y 1000 nits de pantalla completa. Los valores del contenido (MaxCLL y MaxFALL) van en 0.
+- FFmpeg (`hevc_videotoolbox`) no escribe en el video los metadatos de mastering display ni de content light level; el cliente los recibe igual por el canal de control.
+- Pantalla virtual: si el cliente pide HDR, se crea con `transferFunction` = 1 en `CGVirtualDisplayMode` (inicializador sin documentar `initWithWidth:height:refreshRate:transferFunction:`, `detail::transfer_function`). Con ese valor la pantalla tiene margen HDR (EDR 5,0, probado el 2026-12-20 en macOS 15.8.3). Con 0, 2, 3 o 4 queda en SDR (EDR 1,0). El espacio de color sigue siendo sRGB. Si macOS no tiene ese inicializador, se crea en SDR. Cada stream nuevo crea la pantalla de nuevo, con el HDR que pidió ese cliente. El registro dice `HDR yes` o `HDR no` en la línea de la pantalla creada. Probado el 2026-12-20 en un stream real, con la tapa abierta y cerrada.
+- Código: `src/platform/macos/hdr.{h,mm}`, la propiedad `hdr` de `SCCapture` y `is_hdr()`/`get_hdr_metadata()` en `display.mm`.
+- Tests: `HdrTest` (9), solo funciones que no dependen de la pantalla. Probado el 2026-12-20 en un stream real, con la tapa abierta y cerrada.
+- Escritorio más oscuro en HDR: es normal, no es un error de Apollo. El contenido SDR va a un nivel fijo de blanco, por debajo del máximo de la pantalla del cliente (en Windows pasa lo mismo). El brillo se ajusta en la pantalla del cliente.
+- El pedido de HDR se lee al iniciar la app. Si se retoma una sesión, la pantalla virtual queda como estaba. Para cambiar el HDR, cerrar la app en Moonlight y volver a abrirla. Con la tapa cerrada, cerrar la app deja dormir a la Mac: abrir la tapa antes.
 
 ## Flujo de subagentes y clones
 
@@ -275,6 +288,7 @@ Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_cli
 - `disablesleep` solo se activa con un stream en uso y la tapa cerrada, y nunca con batería en 5% o menos. Como queda guardado en el sistema aunque se reinicie la Mac, antes se crea `~/.config/sunshine/macos_sleep_blocked`. La borran el fin del stream, abrir la tapa, el proceso guardián y el arranque siguiente de Apollo.
 - Nunca correr en pruebas automáticas el binario con `--lid-permission` (abre la ventana de contraseña) ni llamar a `block_sleep`.
 - `powerd` borra la marca del kernel al enchufar y al desenchufar el cargador, por eso se renueva en cada pasada (250 ms). Si la Mac queda despierta a medias (`power::fully_awake()` da false), una pantalla virtual creada en ese estado nunca da imagen: hay que despertar la Mac y crearla de nuevo.
+- HDR: `transferFunction` = 1 en el modo le da margen HDR (EDR 5,0, probado el 2026-12-20 en macOS 15.8.3). Es una propiedad sin documentar: puede cambiar con una actualización de macOS.
 
 ## Secretos
 

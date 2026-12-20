@@ -7,7 +7,7 @@ Fecha de corte: **2026-12-20**
 Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS arm64 aislado: `scripts/macos_build.sh`, con las dependencias en `.cache/` (ver `AGENTS.md`, "Build de macOS (.dmg)").
 
 - **Build**: OK, con `-DBUILD_WERROR=ON`, en macOS 15.8 (Apple Silicon) con las Command Line Tools.
-- **Paquete**: `Apollo-macos-arm64.dmg`, publicado en los releases de GitHub (unos 29 MB; la app ocupa 64 MB). Firmado con el certificado local (`codesign --verify --deep --strict` OK), `Info.plist` válido, sin LC_RPATH, y todas las dylibs dentro de `Contents/Frameworks`. Necesita macOS 15.8 o posterior (la versión de la máquina de build). Comprobado con dos versiones distintas de la app: el requisito de firma es el mismo y cada una cumple el de la otra. Falta confirmar que macOS conserva los permisos al instalar la versión siguiente.
+- **Paquete**: `Apollo-macos-arm64-<versión>.dmg`, publicado en los releases de GitHub (unos 29 MB; la app ocupa 64 MB). Firmado con el certificado local (`codesign --verify --deep --strict` OK), `Info.plist` válido, sin LC_RPATH, y todas las dylibs dentro de `Contents/Frameworks`. Necesita macOS 15.8 o posterior (la versión de la máquina de build). Comprobado con dos versiones distintas de la app: el requisito de firma es el mismo y cada una cumple el de la otra. Falta confirmar que macOS conserva los permisos al instalar la versión siguiente.
 - **Audio del sistema**: funciona sin driver. Probado el 2026-12-20 en esta Mac (macOS 15.8.3, salida a 44.1 kHz) con una app de prueba que usa el mismo `av_audio.mm`: capturó un tono de 440 Hz en 2, 6 y 8 canales a 48 kHz, sin pérdidas, y silencio al cortar el tono. Falta probarlo en un stream real.
 - **Display virtual**: probado el 2026-12-20 en la misma Mac (macOS 15.8.3, M4 Pro) con una app de prueba que usa el mismo `virtual_display.mm` y la captura anterior (AVFoundation, `av_video.m`). Se crearon pantallas de 1920x1080@60, 2560x1440@120, 2340x1080@90, 3840x2160@60 (Retina) y 2732x2048@120 (Retina), todas con los píxeles y la frecuencia exactos. Crear tardó entre 0,2 y 0,6 s y quitar, entre 0,1 y 0,3 s; al quitarla, la disposición de las pantallas queda igual a la inicial. La captura dio 60 cuadros por segundo a 1920x1080 y a 3840x2160 (5 s cada una), con separación máxima entre cuadros de 40 ms y 24 ms. Falta probar la captura a más de 60 Hz, y el mouse y el teclado sobre la pantalla virtual.
 - **Tapa y escritorio real**: la pantalla virtual solo existe con la tapa cerrada y sin otro monitor. Probado el 2026-12-20 con un programa que usa el mismo `virtual_display.mm` y simula la tapa: con la tapa abierta nunca se crea; al cerrarla, la virtual queda lista para capturar en 0,3 a 0,5 s; al abrirla, el escritorio real vuelve en 0,5 a 0,8 s, también con el stream trabado, con el cliente cortado, con Apollo sin responder y tras tres ciclos seguidos. Si el proceso muere, macOS quita la pantalla virtual. Comprobado cada vez desde otro proceso. Con la tapa real, la Mac siguió despierta al cerrarla y la pantalla virtual se vio en el stream. Sin probar: desenchufar el cargador con la tapa cerrada y un monitor externo.
@@ -47,6 +47,24 @@ Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS 
 | LP1. Permiso de administrador | `tarea/lp1` | Integrada en `dev/macos-dmg` | Pide una vez la contraseña para `pmset disablesleep`. |
 | LP2. No dormir sin cargador | `tarea/lp2` | Integrada en `dev/macos-dmg` | Con la tapa cerrada, la Mac sigue despierta al desenchufar el cargador. |
 | FX1. Cierre de tapa tras enchufar el cargador | `tarea/fx1` | Integrada en master. Falta la prueba manual (pendiente 5) | La marca del kernel se renueva en cada pasada, y la pantalla se vuelve a crear si la Mac queda despierta a medias. |
+| H1. Funciones de HDR | `tarea/h1` | Integrada en master | `src/platform/macos/hdr.{h,mm}`: pantalla con HDR, metadatos y conversión a BT.2100 PQ. |
+| H2. Captura en HDR | `tarea/h2` | Integrada en master | ScreenCaptureKit pide HDR y vuelve a SDR si macOS lo rechaza. |
+| H3. HDR en display.mm | `tarea/h3` | Integrada en master | `display.mm` decide si el stream va en HDR y da los metadatos al cliente. |
+| H4. Prueba de pantalla virtual HDR | sin rama, programa en `.cache/pruebas/vd-hdr` | Corrido el 2026-12-20: `transferFunction` = 1 da HDR (EDR 5,0) | Programa de prueba en `.cache/pruebas/vd-hdr`. |
+| H5. Documentación del HDR | `tarea/h5` | Integrada en master | `AGENTS.md`, `CHANGELOG.md`, `STATUS.md` y `README.md`. |
+| H7. Pantalla virtual HDR | `tarea/h7` | Integrada en master | Con HDR pedido, la pantalla virtual se crea con `transferFunction` = 1. |
+| H8. Documentación de la pantalla virtual HDR | `tarea/h8` | Integrada en master | `AGENTS.md`, `CHANGELOG.md`, `STATUS.md` y `README.md`. |
+| H9. Documentación de la versión 0.2.0 | `tarea/h9` | Integrada en master | Prueba real, notas y nombre del `.dmg` con la versión. |
+
+## HDR en macOS, 2026-12-20
+
+**Estado: publicado en la versión 0.2.0. Probado el 2026-12-20 en un stream real, con la tapa abierta y cerrada.** Si el cliente pide HDR y la pantalla transmitida lo admite, Apollo captura en HDR, convierte los cuadros a 10 bits BT.2100 PQ y envía HEVC Main10. Si no, el stream sigue en SDR como antes.
+
+- Resultado del build (2026-12-20): compila sin advertencias. `HdrTest` (9) pasa. Los tests de macOS de siempre (82) pasan. Del resto, 195 pasan y los mismos 33 fallan.
+- Prueba real (2026-12-20, con Moonlight), tapa abierta: HDR en la pantalla integrada (registro: `HDR capture of display 1: on`, `Color coding: HDR (Rec. 2020 + SMPTE 2084 PQ)`). Moonlight mostró "HEVC 10-bit HDR".
+- Prueba real (2026-12-20, con Moonlight), tapa cerrada: la pantalla virtual se creó con `HDR yes` y la captura en HDR. Moonlight mostró "HEVC 10-bit HDR". macOS entrega la imagen ya en BT.2100 PQ (`converted to BT.2100 PQ: no`).
+- En HDR, el escritorio y las apps SDR se ven más oscuros que en SDR: el contenido SDR va a un nivel fijo de blanco, por debajo del máximo de la pantalla del cliente. Es lo normal (en Windows pasa lo mismo). El brillo se ajusta en la pantalla del cliente (perfil HDR de la tele o del monitor).
+- Pantalla virtual: con HDR pedido por el cliente, se crea con `transferFunction` = 1, que le da margen HDR (EDR 5,0, prueba del 2026-12-20). Si macOS no tiene ese inicializador, queda en SDR. Probado el 2026-12-20 en un stream real, con la tapa cerrada.
 
 ## Estado actual
 
@@ -104,6 +122,8 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
    - Con la tapa abierta, conectarse desde Moonlight, enchufar el cargador y cerrar la tapa 1 o 2 segundos después. La imagen puede tardar unos segundos, pero el stream tiene que seguir.
    - Abrir la tapa, desenchufar el cargador y cerrarla enseguida.
    - Con la tapa cerrada, enchufar y desenchufar el cargador.
+6. Opcional (macOS, HDR): al retomar una sesión con otro pedido de HDR, volver a crear la pantalla virtual. Hoy hay que cerrar la app en Moonlight.
+7. Opcional (macOS, HDR): un ajuste para subir el nivel de blanco del contenido SDR en HDR, parecido al de Windows.
 
 ## Limitaciones conocidas
 
@@ -112,4 +132,5 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
 - Aislar el display virtual (apagar los otros monitores) no está implementado en Linux todavía.
 - Los modos por encima de 655.35 MHz de pixel clock reciben un refresh menor en el EDID.
 - macOS: el audio del sistema necesita macOS 14.2 o posterior y el permiso de grabación de audio. Sin el permiso, el stream va en silencio.
-- macOS: la pantalla virtual usa una API privada de Apple (`CGVirtualDisplay`), que puede cambiar con una actualización del sistema. No tiene HDR. Si una actualización la rompe, Apollo avisa en la interfaz web.
+- macOS: la pantalla virtual usa una API privada de Apple (`CGVirtualDisplay`), que puede cambiar con una actualización del sistema. El HDR funciona solo si la pantalla transmitida lo admite; el HDR de la pantalla virtual usa una propiedad sin documentar (`transferFunction`) que puede cambiar con una actualización de macOS. Si una actualización la rompe, Apollo avisa en la interfaz web.
+- macOS, HDR: para cambiar el HDR hay que cerrar la app en Moonlight y volver a abrirla (con la tapa abierta; si se cierra con la tapa cerrada, la Mac se duerme).

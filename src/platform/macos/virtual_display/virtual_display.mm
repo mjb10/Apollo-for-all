@@ -39,6 +39,7 @@
 // Private CoreGraphics interfaces. They are only declared here; the classes are obtained with NSClassFromString.
 @interface CGVirtualDisplayMode: NSObject
 - (instancetype)initWithWidth:(unsigned int)w height:(unsigned int)h refreshRate:(double)r;
+- (instancetype)initWithWidth:(unsigned int)w height:(unsigned int)h refreshRate:(double)r transferFunction:(unsigned int)transferFunction;
 @end
 
 @interface CGVirtualDisplaySettings: NSObject
@@ -69,6 +70,7 @@ namespace platf::vdisplay {
     constexpr std::uint32_t apollo_vendor_id = 0x060F;  ///< "APO" in EDID.
     constexpr std::uint32_t apollo_product_id = 0x0001;
     constexpr std::uint32_t max_displays = 64;
+    constexpr std::uint32_t hdr_transfer_function = 1;  ///< transferFunction of CGVirtualDisplayMode that gives HDR headroom (undocumented).
     constexpr auto follow_interval = 250ms;  ///< How often the lid and the displays are checked while an app is followed.
     constexpr auto lid_grace = 5min;  ///< Keeps the virtual display this long after the last client with the lid closed, so a client can come back before the Mac sleeps.
     constexpr auto wake_interval = 1s;  ///< How often the Mac is woken up while it is half awake with the lid closed.
@@ -81,6 +83,7 @@ namespace platf::vdisplay {
     std::uint32_t current_id = 0;  ///< ID of current_display.
     std::uint32_t previous_primary = 0;  ///< Primary display before the virtual one became primary.
     bool current_is_primary = false;  ///< Whether the virtual display is the primary one.
+    bool current_hdr = false;  ///< Whether current_display was created with HDR headroom.
     std::atomic<std::uint32_t> active_id {0};  ///< Lock-free copy of current_id, 0 when unavailable.
     std::atomic<std::uint32_t> generation {0};  ///< Changes each time a display is created or removed, to ignore late notices from an older one.
     std::atomic<status_e> current_status {status_e::unknown};  ///< Last known state of the virtual display feature.
@@ -183,6 +186,7 @@ namespace platf::vdisplay {
       Class display;
       Class settings;
       Class mode;
+      bool mode_has_transfer_function;  ///< The mode class has the undocumented initializer with transferFunction. Without it the display is SDR.
     };
 
     /**
@@ -203,6 +207,7 @@ namespace platf::vdisplay {
         BOOST_LOG(warning) << "Virtual display: CGVirtualDisplay selectors not found; this macOS version may not support them";
         return false;
       }
+      classes.mode_has_transfer_function = [classes.mode instancesRespondToSelector:@selector(initWithWidth:height:refreshRate:transferFunction:)];
       return true;
     }
 
@@ -266,11 +271,13 @@ namespace platf::vdisplay {
     /**
      * @brief Ask macOS for one mode in points. Returns whether it accepted it.
      */
-    bool apply_mode(CGVirtualDisplay *display, const private_classes_t &classes, std::uint32_t width, std::uint32_t height, bool hidpi, double refresh) {
+    bool apply_mode(CGVirtualDisplay *display, const private_classes_t &classes, std::uint32_t width, std::uint32_t height, bool hidpi, double refresh, bool hdr) {
       @try {
         CGVirtualDisplaySettings *settings = [[classes.settings alloc] init];
         settings.hiDPI = hidpi ? 1 : 0;
-        CGVirtualDisplayMode *mode = [[classes.mode alloc] initWithWidth:width height:height refreshRate:refresh];
+        CGVirtualDisplayMode *mode = (hdr && classes.mode_has_transfer_function) ?
+          [[classes.mode alloc] initWithWidth:width height:height refreshRate:refresh transferFunction:detail::transfer_function(true)] :
+          [[classes.mode alloc] initWithWidth:width height:height refreshRate:refresh];
         settings.modes = @[mode];
         [mode release];
         const BOOL applied = [display applySettings:settings];
@@ -451,6 +458,7 @@ namespace platf::vdisplay {
       current_id = 0;
       previous_primary = 0;
       current_is_primary = false;
+      current_hdr = false;
 
       if (!wait_for(2000ms, [id]() { return !is_online(id); })) {
         BOOST_LOG(warning) << "Virtual display " << id << " is still online after removal";
@@ -470,6 +478,11 @@ namespace platf::vdisplay {
         current_status.store(status_e::unavailable);
         return std::nullopt;
       }
+      static bool warned_no_hdr = false;  // Only touched under state_mutex.
+      if (request.hdr && !classes.mode_has_transfer_function && !warned_no_hdr) {
+        warned_no_hdr = true;
+        BOOST_LOG(warning) << "Virtual display: this macOS has no HDR mode for virtual displays; the display is SDR";
+      }
 
       detail::display_mode_t mode = detail::choose_mode(request.width, request.height);
       const double refresh = request.refresh_millihz / 1000.0;
@@ -483,11 +496,11 @@ namespace platf::vdisplay {
         return std::nullopt;
       }
 
-      bool applied = apply_mode(display, classes, mode.width, mode.height, mode.hidpi, refresh);
+      bool applied = apply_mode(display, classes, mode.width, mode.height, mode.hidpi, refresh, request.hdr);
       if (!applied && mode.hidpi) {
         BOOST_LOG(warning) << "Virtual display: HiDPI mode rejected, retrying at full pixels";
         mode = {request.width, request.height, false};
-        applied = apply_mode(display, classes, mode.width, mode.height, false, refresh);
+        applied = apply_mode(display, classes, mode.width, mode.height, false, refresh, request.hdr);
       }
       if (!applied) {
         BOOST_LOG(warning) << "Virtual display: macOS rejected the mode " << request.width << "x" << request.height;
@@ -515,6 +528,7 @@ namespace platf::vdisplay {
       current_display = display;
       current_descriptor = descriptor;
       current_id = id;
+      current_hdr = request.hdr && classes.mode_has_transfer_function;
       previous_primary = previous_main == id ? 0 : previous_main;
       current_is_primary = false;
 
@@ -546,7 +560,7 @@ namespace platf::vdisplay {
         CGDisplayModeRelease(actual);
       }
       BOOST_LOG(info) << "Virtual display " << id << ": " << pixel_width << "x" << pixel_height << " px, "
-                      << points_width << " pt wide, " << real_refresh << " Hz, hiDPI " << (mode.hidpi ? "yes" : "no");
+                      << points_width << " pt wide, " << real_refresh << " Hz, hiDPI " << (mode.hidpi ? "yes" : "no") << ", HDR " << (current_hdr ? "yes" : "no");
 
       current_status.store(status_e::ready);
 
@@ -930,6 +944,10 @@ namespace platf::vdisplay {
         return {width / 2, height / 2, true};
       }
       return {width, height, false};
+    }
+
+    std::uint32_t transfer_function(bool hdr) {
+      return hdr ? hdr_transfer_function : 0;
     }
 
     std::uint32_t serial_from_uid(std::string_view uid) {
