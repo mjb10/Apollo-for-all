@@ -49,6 +49,9 @@ API_AVAILABLE(macos(14.0))
 @property (nonatomic, assign) CGDirectDisplayID displayID;
 @property (nonatomic, assign) int frameRate;
 @property (nonatomic, assign) OSType pixelFormat;
+// Capture in HDR (BT.2100 PQ) instead of SDR. Set it before captureVideoWithCursor:. Ignored before macOS 15.
+// Turned off by the capture if macOS rejects it.
+@property (nonatomic, assign) BOOL hdr;
 @property (nonatomic, assign) int frameWidth;
 @property (nonatomic, assign) int frameHeight;
 
@@ -87,6 +90,7 @@ API_AVAILABLE(macos(14.0))
  * @brief Create, configure and start the capture stream. Waits for macOS a limited time.
  *
  * If macOS rejects the 10-bit format, the capture falls back to 8-bit and the session goes on.
+ * If macOS rejects HDR, the capture falls back to SDR first.
  *
  * @param visible Whether to capture the cursor initially.
  * @return `YES` when frames may be expected.
