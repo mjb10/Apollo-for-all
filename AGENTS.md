@@ -155,9 +155,12 @@ Decisiones y por qué:
 - **Boost estático y sin ICU** en Boost.Locale. ICU igual entra como dylib, porque la usa `libpsl` (dependencia de libcurl).
 - **Assets en `/Applications`**: la ruta de los assets se fija al compilar (`/Applications/Apollo.app/Contents/Resources/assets`). La app solo funciona instalada en `/Applications`.
 - **Dylibs**: `package` copia a `Contents/Frameworks` las dylibs que no son del sistema y reescribe las referencias a `@executable_path/../Frameworks`. La libc++ siempre es la del sistema.
+- **Sin rutas personales**: el script compila con `-ffile-prefix-map`, para que la carpeta de compilación (que lleva el nombre de usuario) no quede dentro del binario. `package` falla si algún archivo de la app contiene la carpeta personal.
 - **Versión mínima**: el binario apunta a la versión de macOS de la máquina de build, y `LSMinimumSystemVersion` sale de `CMAKE_OSX_DEPLOYMENT_TARGET`.
 - Correr el binario (incluso `--version`) crea `~/.config/sunshine/`. En pruebas automáticas, usar solo `--help`.
 - **Firma**: macOS ata los permisos a la firma. Una firma ad-hoc cambia en cada build y obliga a dar los permisos de nuevo. Con el certificado local, el requisito es siempre `identifier "io.github.apollo-for-all.apollo" and certificate leaf = H"..."`, así que los permisos se conservan entre versiones. El certificado es autofirmado, vence en diciembre de 2036, no está marcado como confiable y no sirve para distribuir la app. Está en un llavero aparte, que solo se agrega a la lista de búsqueda mientras se firma. Si el certificado no existe, `package` firma ad-hoc. No leer, copiar ni commitear esa carpeta: tiene la clave privada. Si se borra, hay que crear otro y volver a dar los permisos.
+
+El `.dmg` no se guarda en git (`bins/*.dmg` está en `.gitignore`): se publica en los releases de GitHub. Compilarlo desde el commit que se etiqueta, con el árbol limpio y `BRANCH=master BUILD_VERSION=<versión> COMMIT=<hash>`, para que la versión no salga como `0.0.0` ni `.dirty`. Antes de publicarlo, comprobar que no tenga datos personales.
 
 Audio en macOS:
 
@@ -173,7 +176,20 @@ Captura de pantalla en macOS:
 - Con la pantalla quieta no llegan cuadros. `capture()` repite el último cada 16 ms.
 - Toda espera a macOS tiene un límite. Si la captura falla durante 10 s seguidos, termina el stream (`capture_retry.h`).
 - En macOS la captura y la codificación corren en el mismo hilo (`encode_run_sync` en `src/video.cpp`).
-- Sin el permiso de grabación de pantalla, Apollo arranca con "Unable to find display or encoder during startup" y el cliente recibe el error 503. Si la app figura activada y aun así falla, el permiso quedó atado a otra firma: `tccutil reset All io.github.apollo-for-all.apollo` y volver a darlo.
+- Sin el permiso de grabación de pantalla, Apollo arranca con "Unable to find display or encoder during startup" y el cliente recibe el error 503. Si la app figura activada y aun así falla, el permiso quedó atado a otra firma: `tccutil reset All io.github.apollo-for-all.apollo` y volver a darlo. Apollo ya hace ese reset solo cuando cambia la firma (ver "Permisos en macOS").
+
+## Permisos en macOS
+
+- Al abrir, Apollo revisa la firma. Si falta el permiso de grabación de pantalla y la firma cambió respecto de la guardada en `~/.config/sunshine/macos_permissions`, corre `tccutil reset All io.github.apollo-for-all.apollo`, guarda la firma nueva y se vuelve a ejecutar. Es una vez por firma. No se hace en cada apertura: el permiso de pantalla recién vale en el arranque siguiente, así que nunca llegaría a tenerlo.
+- Después pide el permiso de pantalla. Cuando el usuario lo da, Apollo se reinicia solo. Lo detecta un proceso aparte (`--screen-permission-check`), porque macOS no actualiza la respuesta en un proceso que ya preguntó. Hay un solo reinicio automático por apertura.
+- También pide accesibilidad, si falta y el mouse o el teclado están activados.
+- Solo actúa si la app se abrió como app (`getppid() == 1`), no desde una terminal.
+- Código: `src/platform/macos/permissions.{h,mm}`.
+
+## Mensajes de control dañados en macOS
+
+- Un mensaje de control que no se puede verificar ("Failed to verify tag") se descarta y se anota en el registro, en vez de cortar el stream. Un mensaje incompleto se trata igual. El stream solo se corta si fallan 20 seguidos (`control_errors.h`, y `src/stream.cpp` dentro de `#ifdef __APPLE__`).
+- No se sabe por qué llegan dañados. En Linux y Windows no cambia.
 
 ## Flujo de subagentes y clones
 
@@ -199,7 +215,7 @@ rm -rf .ramas/tarea-<x>
 
 ## Reglas de código
 
-- **Cada sistema operativo, independiente**: un cambio para un sistema no altera lo que compilan los demás. Va en `src/platform/<sistema>/` y en su archivo de CMake. Si hace falta tocar código compartido, va dentro de `#ifdef` de ese sistema. Para comprobarlo: `unifdef -U__APPLE__ <archivo>` (o la macro que corresponda) tiene que dar lo mismo antes y después del cambio.
+- **Cada sistema operativo, independiente**: un cambio para un sistema no altera lo que compilan los demás. Va en `src/platform/<sistema>/` y en su archivo de CMake. Si hace falta tocar código compartido, va dentro de `#ifdef` de ese sistema. Para comprobarlo: `unifdef -U__APPLE__ <archivo>` (o la macro que corresponda) tiene que dar lo mismo antes y después del cambio. La web es común a los tres: lo de un sistema va detrás de una condición de plataforma (`platform === 'macos'`).
 - C++20, indentación de 2 espacios. El estilo está en `.clang-format` (en la raíz del repo).
 - Los builds usan `-DBUILD_WERROR=ON`: las advertencias son errores.
 - **Nueva opción de configuración**: hay que agregarla de forma consistente en todos estos lugares:
@@ -252,12 +268,19 @@ Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_cli
 - Después de aplicar un modo hay que verificarlo: macOS puede elegir otro (con 3840x2160 sin Retina eligió 1920x1080). Por eso `create` comprueba los píxeles y, si no coinciden, elige el modo de forma explícita.
 - `CGDisplayIsOnline` devuelve -1, y no 0, para un ID que no existe. Para saber si una pantalla sigue ahí hay que mirar `CGGetOnlineDisplayList`.
 - Para pruebas reales con una app suelta que necesita el permiso de grabación de pantalla, ponerla en `.cache/` y no en `/tmp`: macOS no reconoce las apps en carpetas temporales y Ajustes no puede guardarles el permiso. Esas apps de prueba se firman ad-hoc: recompilarlas cambia la firma, y hay que volver a dar el permiso.
+- Las pruebas con una app suelta abierta con `open` no pueden escribir en archivos creados antes desde la terminal: hay que borrarlos primero.
 - Revisión al arrancar (`check`, llamada desde `src/main.cpp`): crea la pantalla de prueba solo si cambió la versión de compilación de macOS respecto de la guardada en `~/.config/sunshine/macos_vdisplay_check` (borrar ese archivo fuerza la prueba). El estado llega a la web en `macosVdisplayStatus` de `/api/config` y `config.html` lo borra antes de guardar. Una falla al crear la pantalla, en la prueba o en un stream, borra ese archivo, y el próximo arranque vuelve a probar.
+- Permiso de administrador: con la tapa cerrada y sin cargador, `powerd` borra al desenchufar la marca del kernel que usa `prevent_lid_sleep`, y la Mac se duerme en el acto. Sin privilegios no hay forma de evitarlo. Por eso `power::block_sleep` usa `pmset -a disablesleep`, que requiere el permiso de administrador de `src/platform/macos/lid_permission.{h,mm}`.
+- La contraseña la pide la ventana de macOS, una sola vez; Apollo no la ve. Instala `/etc/sudoers.d/apollo-lid-<uid>`, que deja correr sin contraseña solo `/usr/bin/pmset -a disablesleep 1` y `... 0`.
+- `disablesleep` solo se activa con un stream en uso y la tapa cerrada, y nunca con batería en 5% o menos. Como queda guardado en el sistema aunque se reinicie la Mac, antes se crea `~/.config/sunshine/macos_sleep_blocked`. La borran el fin del stream, abrir la tapa, el proceso guardián y el arranque siguiente de Apollo.
+- Nunca correr en pruebas automáticas el binario con `--lid-permission` (abre la ventana de contraseña) ni llamar a `block_sleep`.
 
 ## Secretos
 
 - **Nunca** leer ni copiar secretos (`.env`, claves, tokens, credenciales) a la sesión, a archivos o a commits.
 - Si un comando o una herramienta bloquea el acceso a un secreto, no lo esquivar por otro camino: informar al usuario.
+- Antes de un push, revisar que los commits nuevos no tengan datos personales (nombre de usuario, rutas `/Users/...` o `/home/...`, correo, IP) en los archivos, los mensajes, el autor ni los binarios. Al mergear entra todo el historial de la rama, no solo el estado final.
+- Autor de los commits: usar la dirección `noreply` de GitHub, no un correo personal.
 
 ## Referencias
 

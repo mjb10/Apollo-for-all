@@ -13,12 +13,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - Script `scripts/apollo-dev-build.sh` (build, tests y empaquetado del AppImage dentro del contenedor).
 - Build del AppImage dentro de un contenedor Docker (`apollo-dev`, imagen `apollo-dev:base`, que se arranca con `--init`; la base original era `ubuntu:22.04`).
 - Build de macOS (Apple Silicon) y `.dmg`: `scripts/macos_build.sh` (modos `cert`, `env`, `submodules`, `cmake`, `build`, `package` y `all`). Las dependencias van en un entorno conda-forge dentro de `.cache/` (miniupnpc se compila desde fuente), y no se instala nada fuera del repo.
-- `bins/Apollo-macos-arm64.dmg`: `Apollo.app` firmado con un certificado local y sus dylibs dentro del bundle. Se instala en `/Applications`.
+- `Apollo-macos-arm64.dmg`, en los releases de GitHub: `Apollo.app` firmado con un certificado local y sus dylibs dentro del bundle. Se instala en `/Applications`.
 - macOS: `scripts/macos_build.sh cert` crea un certificado de firma local, para que los permisos de macOS se conserven entre versiones.
 - macOS: captura del audio del sistema sin driver, con Core Audio process taps (macOS 14.2 o posterior). Se usa cuando `audio_sink` está vacío. Portada de LizardByte/Sunshine#4209 y #6213.
 - `scripts/macos_build.sh test [filtro]`: compila y corre los tests en macOS.
 - macOS: pantalla virtual con la resolución y la frecuencia del cliente, sin driver (opción `macos_virtual_display`, activada por defecto). Solo se crea cuando no hay una pantalla real para transmitir (tapa cerrada y ningún otro monitor). Con la tapa abierta se transmite el escritorio real, y Apollo cambia solo si la tapa se abre o cierra durante el stream.
 - macOS: al arrancar, Apollo comprueba que la pantalla virtual siga funcionando y avisa en la interfaz web si una actualización de macOS la rompió.
+- macOS: al abrir, Apollo pide cada permiso y se reinicia solo al dar el de grabación de pantalla. Si cambió la firma, borra una vez los permisos de la firma anterior.
+- macOS: permiso de administrador, pedido una sola vez, para que la Mac no se duerma con la tapa cerrada al desenchufar el cargador durante un stream.
 
 ### Cambiado
 
@@ -40,9 +42,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - macOS: `misc.mm` usa `boost::process::v1` (Boost 1.89), y `input.cpp` ya no usa un array de largo variable.
 - macOS: las advertencias de variables y capturas sin usar que solo da clang en el código compartido ya no cortan el build (se ajusta en `cmake/compile_definitions/macos.cmake`).
 - macOS: la lista de pantallas ya no tira abajo el proceso si aparece una pantalla que todavía no tiene nombre.
-- macOS: al cerrar la tapa durante un stream, la pantalla virtual se creaba pero no se podía capturar, y la conexión se cortaba. La captura ya no depende de OpenGL. Falta confirmarlo con la tapa real.
+- macOS: al cerrar la tapa durante un stream, la pantalla virtual se creaba pero no se podía capturar, y la conexión se cortaba. La captura ya no depende de OpenGL. Confirmado con la tapa real el 2026-12-20.
 - macOS: el cursor podía desaparecer del stream aunque se viera en la Mac.
 - macOS: si macOS no entregaba imágenes, la captura esperaba para siempre y Apollo quedaba trabado. Ahora reintenta y, si no hay caso, da un error.
 - macOS: Apollo ya no pide el permiso para leer el Escritorio, porque no busca archivos en la carpeta de compilación.
 - macOS: la segunda pantalla virtual de una misma ejecución podía no aparecer si el ícono de la barra de menú estaba desactivado. Apollo ahora atiende siempre los eventos de macOS.
 - macOS: el mouse seguía apuntando a la pantalla del arranque aunque ya no estuviera conectada. Ahora sigue a la que se transmite.
+- macOS: la Mac se dormía al desenchufar el cargador con la tapa cerrada durante un stream.
+- macOS: un mensaje de control que no se podía verificar cortaba el stream. Ahora se descarta y el stream solo se corta si fallan 20 seguidos.
