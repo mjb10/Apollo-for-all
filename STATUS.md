@@ -47,6 +47,19 @@ Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS 
 | LP1. Permiso de administrador | `tarea/lp1` | Integrada en `dev/macos-dmg` | Pide una vez la contraseña para `pmset disablesleep`. |
 | LP2. No dormir sin cargador | `tarea/lp2` | Integrada en `dev/macos-dmg` | Con la tapa cerrada, la Mac sigue despierta al desenchufar el cargador. |
 | FX1. Cierre de tapa tras enchufar el cargador | `tarea/fx1` | Integrada en master. Falta la prueba manual (pendiente 5) | La marca del kernel se renueva en cada pasada, y la pantalla se vuelve a crear si la Mac queda despierta a medias. |
+| H1. Funciones de HDR | `tarea/h1` | Integrada en `dev/macos-hdr` | `src/platform/macos/hdr.{h,mm}`: pantalla con HDR, metadatos y conversión a BT.2100 PQ. |
+| H2. Captura en HDR | `tarea/h2` | Integrada en `dev/macos-hdr` | ScreenCaptureKit pide HDR y vuelve a SDR si macOS lo rechaza. |
+| H3. HDR en display.mm | `tarea/h3` | Integrada en `dev/macos-hdr` | `display.mm` decide si el stream va en HDR y da los metadatos al cliente. |
+| H4. Prueba de pantalla virtual HDR | sin rama, programa en `.cache/pruebas/vd-hdr` | Compilado, sin correr | Falta probar si `transferFunction` activa HDR en la pantalla virtual. |
+| H5. Documentación del HDR | `tarea/h5` | Integrada en `dev/macos-hdr` | `AGENTS.md`, `CHANGELOG.md`, `STATUS.md` y `README.md`. |
+
+## HDR en macOS, 2026-12-20
+
+**Estado: hecho, sin probar en un stream real.** Si el cliente pide HDR y la pantalla transmitida lo admite, Apollo captura en HDR, convierte los cuadros a 10 bits BT.2100 PQ y envía HEVC Main10. Si no, el stream sigue en SDR como antes.
+
+- Resultado del build (2026-12-20): compila sin advertencias. `HdrTest` (9) pasa. Los tests de macOS de siempre (82) pasan. Del resto, 195 pasan y los mismos 33 fallan.
+- No se probó en un stream real. Falta la prueba manual (pendiente 6).
+- La pantalla virtual es SDR. Falta probar si su propiedad sin documentar `transferFunction` la activa (pendiente 7).
 
 ## Estado actual
 
@@ -105,6 +118,9 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
    - Abrir la tapa, desenchufar el cargador y cerrarla enseguida.
    - Con la tapa cerrada, enchufar y desenchufar el cargador.
 
+6. **Prueba manual pendiente** (macOS, HDR): transmitir con la tapa abierta y el HDR activado en Moonlight; el registro tiene que decir `HDR capture of display ...: on` y `HDR capture delivers ...`, y la imagen se tiene que ver bien.
+7. macOS: probar si la pantalla virtual puede ser HDR, con `.cache/pruebas/vd-hdr/probe`, sin un stream en curso.
+
 ## Limitaciones conocidas
 
 - El driver propietario de NVIDIA ignora el override de EDID. Ahí solo funciona el método headless (sway y Hyprland).
@@ -112,4 +128,4 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
 - Aislar el display virtual (apagar los otros monitores) no está implementado en Linux todavía.
 - Los modos por encima de 655.35 MHz de pixel clock reciben un refresh menor en el EDID.
 - macOS: el audio del sistema necesita macOS 14.2 o posterior y el permiso de grabación de audio. Sin el permiso, el stream va en silencio.
-- macOS: la pantalla virtual usa una API privada de Apple (`CGVirtualDisplay`), que puede cambiar con una actualización del sistema. No tiene HDR. Si una actualización la rompe, Apollo avisa en la interfaz web.
+- macOS: la pantalla virtual usa una API privada de Apple (`CGVirtualDisplay`), que puede cambiar con una actualización del sistema. El HDR funciona solo si la pantalla transmitida lo admite; la pantalla virtual no tiene HDR. Si una actualización la rompe, Apollo avisa en la interfaz web.

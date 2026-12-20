@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Agregado
+
+- macOS: streaming en HDR (HEVC Main10, BT.2100 PQ) cuando el cliente lo pide y la pantalla transmitida admite HDR. Necesita macOS 15 o posterior. La pantalla virtual sigue en SDR.
+
 ## [0.1.1] - 2026-12-20
 
 ### Corregido
