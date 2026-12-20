@@ -46,6 +46,8 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/av_img_t.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture.mm"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/capture_retry.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/control_errors.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/coreaudio_helpers.h"
