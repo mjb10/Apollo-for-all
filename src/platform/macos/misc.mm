@@ -32,6 +32,7 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/platform/macos/av_audio.h"
+#include "src/platform/macos/lid_permission.h"
 #include "src/platform/macos/permissions.h"
 #include "src/platform/macos/power.h"
 
@@ -98,6 +99,9 @@ namespace platf {
     permissions::remember(appdata() / "macos_permissions");
     if (config::input.keyboard || config::input.mouse) {
       permissions::request_accessibility();
+    }
+    if (config::video.macos_virtual_display) {
+      lid_permission::request(appdata() / "macos_lid_permission");
     }
 
     // Ask for the system audio permission now. Otherwise macOS would ask on the first stream,

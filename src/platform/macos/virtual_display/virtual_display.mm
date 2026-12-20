@@ -619,6 +619,11 @@ namespace platf::vdisplay {
           f.next_awake = now + awake_interval;
         }
       }
+      // Sleep is blocked only with the lid closed, so the user can still put the Mac to sleep by hand.
+      const bool block = in_use && lid == power::lid_e::closed;
+      if (block) {
+        power::block_sleep(true);
+      }
 
       const bool want = detail::wants_virtual(in_use, lid, real);
       if (want && current_id == 0 && now >= f.next_attempt) {
@@ -655,6 +660,9 @@ namespace platf::vdisplay {
       }
 
       // Last, after the display is gone: releasing it first would let the Mac sleep with the display still on.
+      if (!block) {
+        power::block_sleep(false);
+      }
       if (!in_use) {
         power::prevent_lid_sleep(false);
       }
@@ -720,6 +728,7 @@ namespace platf::vdisplay {
       }
       // Remove the display first, then release the sleep block: otherwise the Mac may sleep with the display still on.
       destroy_locked();
+      power::block_sleep(false);
       power::prevent_lid_sleep(false);
     }
   }  // namespace

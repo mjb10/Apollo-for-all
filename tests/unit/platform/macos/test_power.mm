@@ -89,6 +89,37 @@ TEST(PowerTest, GuardianPidExtraArguments) {
 }
 
 /**
+ * @brief battery_low never blocks with the charger connected.
+ */
+TEST(PowerTest, BatteryLowOnCharger) {
+  EXPECT_FALSE(detail::battery_low(false, 100));
+  EXPECT_FALSE(detail::battery_low(false, 0));
+}
+
+/**
+ * @brief battery_low is false on the battery above the limit.
+ */
+TEST(PowerTest, BatteryLowOnBatteryHigh) {
+  EXPECT_FALSE(detail::battery_low(true, 100));
+  EXPECT_FALSE(detail::battery_low(true, 6));
+}
+
+/**
+ * @brief battery_low is true on the battery at the limit and below it.
+ */
+TEST(PowerTest, BatteryLowOnBatteryAtOrBelowLimit) {
+  EXPECT_TRUE(detail::battery_low(true, 5));
+  EXPECT_TRUE(detail::battery_low(true, 0));
+}
+
+/**
+ * @brief battery_low is false when the charge is unknown.
+ */
+TEST(PowerTest, BatteryLowUnknownPercent) {
+  EXPECT_FALSE(detail::battery_low(true, -1));
+}
+
+/**
  * @brief lid reports the same state on two consecutive reads.
  */
 TEST(PowerTest, LidIsStableBetweenReads) {

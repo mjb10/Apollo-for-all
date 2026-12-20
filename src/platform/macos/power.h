@@ -4,7 +4,7 @@
  *
  * A kernel flag (kPMSetClamshellSleepState) lets the Mac stay awake with the lid closed. That flag survives
  * the process that set it, so a small guardian process (this same binary, started with guardian_flag) waits
- * for Apollo to exit and then restores the normal behavior.
+ * for Apollo to exit and then restores the normal behavior. The guardian also restores block_sleep().
  */
 #pragma once
 
@@ -31,6 +31,16 @@ namespace platf::power {
    * @return Whether the change was applied.
    */
   bool prevent_lid_sleep(bool prevent);
+
+  /**
+   * @brief Block every kind of sleep while somebody streams with the lid closed, or allow it again.
+   *
+   * prevent_lid_sleep() is not enough: macOS clears its flag when the charger is unplugged. This uses
+   * "pmset disablesleep", which needs the administrator permission (see lid_permission.h). Without that
+   * permission it does nothing and the stream still works until the charger is unplugged.
+   * Never blocks sleep with the battery almost empty. Cheap to call again and again.
+   */
+  void block_sleep(bool block);
 
   /**
    * @brief Keep the displays on while somebody is streaming. A normal power assertion: macOS drops it if Apollo exits.
@@ -67,5 +77,16 @@ namespace platf::power {
      * @return The PID, or 0 if these are not guardian arguments.
      */
     int guardian_pid(int argc, const char *const argv[]);
+
+    /// Battery percentage at or below which sleep is never blocked.
+    inline constexpr int low_battery_percent = 5;
+
+    /**
+     * @brief Whether the battery is too low to keep the Mac awake.
+     * @param on_battery true if the Mac runs on the battery.
+     * @param percent Charge in percent, or -1 if unknown.
+     * @return true only when on the battery with a known charge at or below low_battery_percent.
+     */
+    bool battery_low(bool on_battery, int percent);
   }  // namespace detail
 }  // namespace platf::power

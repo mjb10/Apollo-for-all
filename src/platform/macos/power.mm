@@ -7,18 +7,24 @@
 
 // standard includes
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 // platform includes
 #include <errno.h>
 #include <fcntl.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
+#include <IOKit/ps/IOPSKeys.h>
+#include <IOKit/ps/IOPowerSources.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <IOKit/pwr_mgt/IOPMLibDefs.h>
 #include <mach-o/dyld.h>
@@ -31,6 +37,8 @@
 
 // local includes
 #include "src/logging.h"
+#include "src/platform/common.h"
+#include "src/platform/macos/permissions.h"
 #include "src/platform/macos/power.h"
 
 extern char **environ;
@@ -129,6 +137,136 @@ namespace platf::power {
       guardian_child = child;
       return true;
     }
+
+    /// Protects the sleep block state below.
+    std::mutex block_mutex;
+    bool blocked = false;  ///< Whether this process turned on the sleep block (pmset disablesleep 1), see block_sleep().
+    bool low_battery = false;  ///< Last reading of the battery was low.
+    bool warned_no_permission = false;  ///< The missing permission was already reported.
+    std::chrono::steady_clock::time_point next_block {};  ///< Earliest next try to block.
+    std::chrono::steady_clock::time_point next_unblock {};  ///< Earliest next try to unblock.
+    std::chrono::steady_clock::time_point next_battery_check {};  ///< Next battery reading.
+
+    /**
+     * @brief Path of the file that records that this Apollo has blocked sleep.
+     * @return The path inside the Apollo app data folder.
+     */
+    std::filesystem::path block_marker() {
+      return platf::appdata() / "macos_sleep_blocked";
+    }
+
+    /**
+     * @brief Whether "pmset disablesleep" is set in the kernel.
+     * @return The SleepDisabled property of IOPMrootDomain, or false if it cannot be read.
+     */
+    bool sleep_disabled() {
+      io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"));
+      if (service == IO_OBJECT_NULL) {
+        return false;
+      }
+
+      bool disabled = false;
+      CFTypeRef property = IORegistryEntryCreateCFProperty(service, CFSTR("SleepDisabled"), kCFAllocatorDefault, 0);
+      if (property != nullptr) {
+        if (CFGetTypeID(property) == CFBooleanGetTypeID()) {
+          disabled = CFBooleanGetValue(static_cast<CFBooleanRef>(property));
+        }
+        CFRelease(property);
+      }
+
+      IOObjectRelease(service);
+      return disabled;
+    }
+
+    /**
+     * @brief Run "pmset -a disablesleep" through sudo, without a password (see the sudoers rule).
+     * @param disabled true to block sleep, false to allow it again.
+     * @return Whether the command succeeded.
+     */
+    bool set_sleep_disabled(bool disabled) {
+      return permissions::detail::run({"/usr/bin/sudo", "-n", "/usr/bin/pmset", "-a", "disablesleep", disabled ? "1" : "0"}, std::chrono::seconds(5)) == 0;
+    }
+
+    /**
+     * @brief Create the marker file. It must exist before disablesleep is set, so a crash never leaves sleep blocked without it.
+     * @return Whether the file was written.
+     */
+    bool create_block_marker() {
+      std::error_code ec;
+      auto marker = block_marker();
+      std::filesystem::create_directories(marker.parent_path(), ec);
+
+      std::ofstream file(marker, std::ios::trunc);
+      if (!file) {
+        return false;
+      }
+      file << "1\n";
+      file.flush();
+      return static_cast<bool>(file);
+    }
+
+    /**
+     * @brief Whether the internal battery is running low, while the Mac is on the battery.
+     * @return false if there is no battery or anything fails.
+     */
+    bool battery_is_low() {
+      CFTypeRef info = IOPSCopyPowerSourcesInfo();
+      if (info == nullptr) {
+        return false;
+      }
+
+      bool result = false;
+      CFArrayRef list = IOPSCopyPowerSourcesList(info);
+      if (list != nullptr) {
+        for (CFIndex i = 0; i < CFArrayGetCount(list); ++i) {
+          CFDictionaryRef description = IOPSGetPowerSourceDescription(info, CFArrayGetValueAtIndex(list, i));  // Not retained
+          if (description == nullptr) {
+            continue;
+          }
+
+          auto *current = static_cast<CFNumberRef>(CFDictionaryGetValue(description, CFSTR(kIOPSCurrentCapacityKey)));
+          auto *maximum = static_cast<CFNumberRef>(CFDictionaryGetValue(description, CFSTR(kIOPSMaxCapacityKey)));
+          if (current == nullptr || maximum == nullptr) {
+            continue;
+          }
+
+          int64_t now_capacity = 0;
+          int64_t max_capacity = 0;
+          if (!CFNumberGetValue(current, kCFNumberSInt64Type, &now_capacity) || !CFNumberGetValue(maximum, kCFNumberSInt64Type, &max_capacity) || max_capacity <= 0) {
+            continue;
+          }
+
+          auto *state = static_cast<CFStringRef>(CFDictionaryGetValue(description, CFSTR(kIOPSPowerSourceStateKey)));
+          const bool on_battery = state != nullptr && CFEqual(state, CFSTR(kIOPSBatteryPowerValue));
+          const int percent = static_cast<int>(now_capacity * 100 / max_capacity);
+          result = detail::battery_low(on_battery, percent);
+          break;
+        }
+        CFRelease(list);
+      }
+
+      CFRelease(info);
+      return result;
+    }
+
+    /**
+     * @brief Remove a block left by an Apollo that crashed or was killed. Safe to call at any time.
+     * @return true if there is no block left, or it was removed. false if it could not be removed.
+     */
+    bool unblock_leftover() {
+      std::error_code ec;
+      if (!std::filesystem::exists(block_marker(), ec)) {
+        return true;
+      }
+
+      // pmset applies the change through another process, so sleep_disabled() may still read false right after a block.
+      // That is why the kernel is always asked to allow sleep when the marker exists.
+      if (set_sleep_disabled(false) || !sleep_disabled()) {
+        std::filesystem::remove(block_marker(), ec);
+        return true;
+      }
+      return false;
+    }
   }  // namespace
 
   lid_e lid() {
@@ -191,6 +329,77 @@ namespace platf::power {
     return ok;
   }
 
+  void block_sleep(bool block) {
+    using namespace std::chrono_literals;
+    std::lock_guard lock(block_mutex);
+    const auto now = std::chrono::steady_clock::now();
+
+    // A low battery is never blocked. The reading is kept for 10 s, so it is not queried on every call.
+    if (block && now >= next_battery_check) {
+      low_battery = battery_is_low();
+      next_battery_check = now + 10s;
+      if (low_battery && blocked) {
+        BOOST_LOG(warning) << "The battery is almost empty: the Mac can sleep again"sv;
+      }
+    }
+    if (block && low_battery) {
+      block = false;
+    }
+
+    if (block && !blocked) {
+      if (now < next_block) {
+        return;
+      }
+
+      std::error_code ec;
+      if (sleep_disabled() && !std::filesystem::exists(block_marker(), ec)) {
+        // Turned on by the user with pmset: not ours, so it is left alone
+        next_block = now + 1min;
+        return;
+      }
+      if (!ensure_guardian()) {
+        next_block = now + 1min;
+        return;
+      }
+      if (!create_block_marker()) {
+        next_block = now + 1min;
+        return;
+      }
+
+      if (set_sleep_disabled(true)) {
+        blocked = true;
+        BOOST_LOG(info) << "The Mac stays awake with the lid closed, even if the charger is unplugged"sv;
+        return;
+      }
+
+      // pmset may have run even though it reported a failure (time limit): the same restore as at startup
+      unblock_leftover();
+      next_block = now + 5min;
+
+      if (!warned_no_permission) {
+        warned_no_permission = true;
+        BOOST_LOG(warning) << "No administrator permission to block sleep: unplugging the charger with the lid closed will put the Mac to sleep"sv;
+      }
+      return;
+    }
+
+    if (!block && blocked) {
+      if (now < next_unblock) {
+        return;
+      }
+
+      if (set_sleep_disabled(false)) {
+        blocked = false;
+        std::error_code ec;
+        std::filesystem::remove(block_marker(), ec);
+        BOOST_LOG(info) << "The Mac can sleep again"sv;
+      } else {
+        next_unblock = now + 5s;
+        BOOST_LOG(warning) << "Could not allow the Mac to sleep again; it will be retried"sv;
+      }
+    }
+  }
+
   void keep_display_on(bool on) {
     std::lock_guard lock(display_mutex);
 
@@ -214,6 +423,10 @@ namespace platf::power {
   }
 
   void reset() {
+    if (!unblock_leftover()) {
+      BOOST_LOG(warning) << "A previous Apollo left sleep blocked and it could not be restored. Run this in a terminal: sudo pmset -a disablesleep 0"sv;
+    }
+
     if (lid() == lid_e::none) {
       return;
     }
@@ -254,6 +467,9 @@ namespace platf::power {
       close(kq);
     }
 
+    if (!unblock_leftover()) {
+      code = 1;
+    }
     if (!set_kernel_flag(false)) {
       code = 1;
     }
@@ -278,6 +494,10 @@ namespace platf::power {
         return 0;
       }
       return pid;
+    }
+
+    bool battery_low(bool on_battery, int percent) {
+      return on_battery && percent >= 0 && percent <= low_battery_percent;
     }
   }  // namespace detail
 }  // namespace platf::power

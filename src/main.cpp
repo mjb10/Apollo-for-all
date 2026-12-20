@@ -27,6 +27,7 @@
   #include "platform/linux/virtual_display/virtual_display.h"
 #endif
 #ifdef __APPLE__
+  #include "platform/macos/lid_permission.h"
   #include "platform/macos/permissions.h"
   #include "platform/macos/power.h"
   #include "platform/macos/ui_events.h"
@@ -161,6 +162,10 @@ int main(int argc, char *argv[]) {
   // This copy of Apollo only tells the main one whether macOS already allows screen capture
   if (platf::permissions::detail::is_check(argc, argv)) {
     return platf::permissions::check();
+  }
+  // This copy of Apollo only asks for the administrator permission that keeps the Mac awake with the lid closed
+  if (platf::lid_permission::detail::is_request(argc, argv)) {
+    return platf::lid_permission::install();
   }
 #endif
   lifetime::argv = argv;
