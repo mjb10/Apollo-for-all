@@ -216,8 +216,11 @@ PLIST
 configure() {
   local dir="$1"
   shift
+  # Keeps the build folder, which has the user's name, out of the binary (__FILE__ and Boost lambda names).
+  local map="-ffile-prefix-map=$CACHE=.cache -ffile-prefix-map=$REPO=."
   # OpenSSL cache vars are pinned because third-party/Simple-Web-Server forces Homebrew's OpenSSL when it exists.
   cmake -G Ninja -S "$REPO" -B "$dir" \
+    -DCMAKE_C_FLAGS="$map" -DCMAKE_CXX_FLAGS="$map" -DCMAKE_OBJC_FLAGS="$map" -DCMAKE_OBJCXX_FLAGS="$map" \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=ON -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF \
     -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_PREFIX_PATH="$ENV_DIR" -DOPENSSL_ROOT_DIR="$ENV_DIR" \
@@ -463,8 +466,19 @@ case "${1:-}" in
     for f in openssl.cnf cacert.pem cert.pem; do
       cp -L "$ENV_DIR/ssl/$f" "$APP/Contents/Resources/env/ssl/$f"
     done
+    # The linker's debug map lists the path of every object file; -S drops only those entries, not the symbols.
+    strip -S "$APP/Contents/MacOS/sunshine"
     # Must run before signing: rewriting the bytes invalidates the signature.
     relocate_dylibs
+
+    # Never publish a package with personal paths: a file that still contains $HOME/ stops the package here.
+    # Regular files only (no symlinks), each listed once.
+    personal="$(find "$APP" -type f -exec env LC_ALL=C grep -laF "$HOME/" {} + 2>/dev/null | sed "s|^$APP/|  |" || true)"
+    if [ -n "$personal" ]; then
+      echo "error: these files of the app still contain the home path $HOME/:" >&2
+      echo "$personal" >&2
+      exit 1
+    fi
 
     # Signing (setup_signing): the local certificate if it exists, otherwise ad-hoc. Dylibs first, then the bundle.
     shopt -s nullglob
