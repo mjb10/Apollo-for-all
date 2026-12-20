@@ -4,6 +4,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.1.1] - 2026-12-20
+
+### Corregido
+
+- macOS: si la tapa se cerraba justo después de enchufar o desenchufar el cargador, la Mac empezaba a dormirse, la pantalla virtual no daba imagen y el stream se cortaba.
+
+## [0.1.0] - 2026-12-20
+
 ### Agregado
 
 - Display virtual para Linux: se crea una salida con la resolución y el refresh del cliente, con EDID generado a medida.

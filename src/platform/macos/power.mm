@@ -329,7 +329,7 @@ namespace platf::power {
     return ok;
   }
 
-  void block_sleep(bool block) {
+  bool block_sleep(bool block) {
     using namespace std::chrono_literals;
     std::lock_guard lock(block_mutex);
     const auto now = std::chrono::steady_clock::now();
@@ -348,28 +348,28 @@ namespace platf::power {
 
     if (block && !blocked) {
       if (now < next_block) {
-        return;
+        return sleep_disabled();
       }
 
       std::error_code ec;
       if (sleep_disabled() && !std::filesystem::exists(block_marker(), ec)) {
         // Turned on by the user with pmset: not ours, so it is left alone
         next_block = now + 1min;
-        return;
+        return true;
       }
       if (!ensure_guardian()) {
         next_block = now + 1min;
-        return;
+        return false;
       }
       if (!create_block_marker()) {
         next_block = now + 1min;
-        return;
+        return false;
       }
 
       if (set_sleep_disabled(true)) {
         blocked = true;
         BOOST_LOG(info) << "The Mac stays awake with the lid closed, even if the charger is unplugged"sv;
-        return;
+        return true;
       }
 
       // pmset may have run even though it reported a failure (time limit): the same restore as at startup
@@ -380,12 +380,12 @@ namespace platf::power {
         warned_no_permission = true;
         BOOST_LOG(warning) << "No administrator permission to block sleep: unplugging the charger with the lid closed will put the Mac to sleep"sv;
       }
-      return;
+      return false;
     }
 
     if (!block && blocked) {
       if (now < next_unblock) {
-        return;
+        return blocked;
       }
 
       if (set_sleep_disabled(false)) {
@@ -398,6 +398,7 @@ namespace platf::power {
         BOOST_LOG(warning) << "Could not allow the Mac to sleep again; it will be retried"sv;
       }
     }
+    return blocked;
   }
 
   void keep_display_on(bool on) {
@@ -417,8 +418,36 @@ namespace platf::power {
     }
   }
 
+  bool fully_awake() {
+    io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"));
+    if (service == IO_OBJECT_NULL) {
+      return true;
+    }
+
+    bool result = true;
+    CFTypeRef property = IORegistryEntryCreateCFProperty(service, CFSTR("System Capabilities"), kCFAllocatorDefault, 0);
+    if (property != nullptr) {
+      if (CFGetTypeID(property) == CFNumberGetTypeID()) {
+        int64_t capabilities = 0;
+        if (CFNumberGetValue(static_cast<CFNumberRef>(property), kCFNumberSInt64Type, &capabilities)) {
+          result = detail::has_graphics(capabilities);
+        }
+      }
+      CFRelease(property);
+    }
+
+    IOObjectRelease(service);
+    return result;
+  }
+
   void wake_display() {
     std::lock_guard lock(display_mutex);
+
+    // Renewing an assertion that is still active does not turn the displays on
+    if (activity_id != kIOPMNullAssertionID && !fully_awake()) {
+      IOPMAssertionRelease(activity_id);
+      activity_id = kIOPMNullAssertionID;
+    }
     IOPMAssertionDeclareUserActivity(CFSTR("Apollo stream"), kIOPMUserActiveLocal, &activity_id);
   }
 
@@ -498,6 +527,10 @@ namespace platf::power {
 
     bool battery_low(bool on_battery, int percent) {
       return on_battery && percent >= 0 && percent <= low_battery_percent;
+    }
+
+    bool has_graphics(std::int64_t capabilities) {
+      return (capabilities & capability_graphics) != 0;
     }
   }  // namespace detail
 }  // namespace platf::power

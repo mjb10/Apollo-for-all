@@ -8,6 +8,9 @@
  */
 #pragma once
 
+// standard includes
+#include <cstdint>
+
 namespace platf::power {
 
   /**
@@ -39,14 +42,22 @@ namespace platf::power {
    * "pmset disablesleep", which needs the administrator permission (see lid_permission.h). Without that
    * permission it does nothing and the stream still works until the charger is unplugged.
    * Never blocks sleep with the battery almost empty. Cheap to call again and again.
+   * @return Whether sleep is blocked when the call returns: true if Apollo blocked it, or if the user had already
+   *         disabled sleep with pmset. false in every other case.
    */
-  void block_sleep(bool block);
+  bool block_sleep(bool block);
 
   /**
    * @brief Keep the displays on while somebody is streaming. A normal power assertion: macOS drops it if Apollo exits.
    * @param on true to keep the displays on, false to release the assertion.
    */
   void keep_display_on(bool on);
+
+  /**
+   * @brief Whether the Mac can show images. With the lid closed macOS can be half awake (dark wake): programs run, but every display stays off.
+   * @return false only when macOS reports that it cannot show images. true if the property cannot be read.
+   */
+  bool fully_awake();
 
   /**
    * @brief Turn the displays on, as if somebody had touched the keyboard.
@@ -88,5 +99,15 @@ namespace platf::power {
      * @return true only when on the battery with a known charge at or below low_battery_percent.
      */
     bool battery_low(bool on_battery, int percent);
+
+    /// Value of kIOPMSystemCapabilityGraphics, which is not in the public headers.
+    inline constexpr std::int64_t capability_graphics = 0x2;
+
+    /**
+     * @brief Whether the system capabilities allow showing images.
+     * @param capabilities Value of the System Capabilities property of IOPMrootDomain.
+     * @return true if the graphics bit is set.
+     */
+    bool has_graphics(std::int64_t capabilities);
   }  // namespace detail
 }  // namespace platf::power

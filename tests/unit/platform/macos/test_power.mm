@@ -120,6 +120,23 @@ TEST(PowerTest, BatteryLowUnknownPercent) {
 }
 
 /**
+ * @brief has_graphics is true when the graphics bit is set.
+ */
+TEST(PowerTest, HasGraphicsWithBit) {
+  EXPECT_TRUE(detail::has_graphics(15));
+  EXPECT_TRUE(detail::has_graphics(2));
+}
+
+/**
+ * @brief has_graphics is false without the graphics bit.
+ */
+TEST(PowerTest, HasGraphicsWithoutBit) {
+  EXPECT_FALSE(detail::has_graphics(0));
+  EXPECT_FALSE(detail::has_graphics(1));
+  EXPECT_FALSE(detail::has_graphics(0xD));
+}
+
+/**
  * @brief lid reports the same state on two consecutive reads.
  */
 TEST(PowerTest, LidIsStableBetweenReads) {
