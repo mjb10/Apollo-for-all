@@ -100,6 +100,56 @@ bundle_dylibs() {
   done <<< "$rpaths"
 }
 
+# Rewrites the build env prefix baked into the bundled dylibs (OpenSSL/libcurl/Kerberos paths such as
+# ssl/openssl.cnf) to the installed location. Otherwise the app reads files from the repo, and macOS asks
+# for Desktop access or breaks when the repo is removed. Same-length rewrite: the new path is NUL-padded,
+# so the Mach-O layout does not change and the signature is still applied afterwards.
+relocate_dylibs() {
+  local fw="$APP/Contents/Frameworks"
+  local new_prefix="$APP_ROOT/Contents/Resources/env"
+  shopt -s nullglob
+  local dylibs=("$fw/"*.dylib)
+  shopt -u nullglob
+  [ "${#dylibs[@]}" -gt 0 ] || return 0
+  if [ "${#new_prefix}" -gt "${#ENV_DIR}" ]; then
+    echo "warning: the build path is too short to rewrite; the app will look for OpenSSL files in $ENV_DIR" >&2
+    return 0
+  fi
+
+  python3 -I - "$ENV_DIR" "$new_prefix" "${dylibs[@]}" <<'PY'
+import re
+import sys
+
+old, new = sys.argv[1].encode(), sys.argv[2].encode()
+if len(new) > len(old):
+    sys.exit(f"error: new prefix {sys.argv[2]!r} is longer than the build prefix {sys.argv[1]!r}")
+pattern = re.escape(old) + rb"[^\0]*\0"
+
+
+def fix(m):
+    s = m.group(0).replace(old, new)
+    return s + b"\0" * (len(m.group(0)) - len(s))
+
+
+for path in sys.argv[3:]:
+    with open(path, "rb") as f:
+        data = f.read()
+    out = re.sub(pattern, fix, data)
+    assert len(out) == len(data), path
+    if out != data:
+        with open(path, "wb") as f:
+            f.write(out)
+PY
+
+  local f
+  for f in "${dylibs[@]}"; do
+    if grep -aqF -- "$ENV_DIR" "$f"; then
+      echo "error: $f still contains the build prefix $ENV_DIR" >&2
+      exit 1
+    fi
+  done
+}
+
 # Writes Contents/Info.plist; the version comes from the CMake cache.
 write_info_plist() {
   local version min_os
@@ -237,6 +287,14 @@ case "${1:-}" in
     write_info_plist
     cp "$REPO/apollo.icns" "$APP/Contents/Resources/apollo.icns"
     bundle_dylibs
+
+    # OpenSSL/libcurl read these files at run time; the dylibs point to them at the installed location.
+    mkdir -p "$APP/Contents/Resources/env/ssl"
+    for f in openssl.cnf cacert.pem cert.pem; do
+      cp -L "$ENV_DIR/ssl/$f" "$APP/Contents/Resources/env/ssl/$f"
+    done
+    # Must run before signing: rewriting the bytes invalidates the signature.
+    relocate_dylibs
 
     # Ad-hoc signing: dylibs first, then the bundle.
     shopt -s nullglob

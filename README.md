@@ -211,7 +211,7 @@ Apollo runs in the background, without a Dock icon. Open the web UI at https://l
 
 Leave **Audio Sink** empty to stream the system audio, no driver needed. macOS asks for the **System Audio Recording** permission the first time Apollo starts, and without it the stream is silent. The Mac is muted while streaming unless the client also plays audio on the host. Because the app is signed ad-hoc, macOS may ask for the permissions again after installing a new build.
 
-The app creates a virtual display for each stream, with the client's resolution and refresh rate, and no driver is needed. While a client is connected, it is the main display, the one with the menu bar. You can turn it off in Configuration > Audio/Video with **Automatic Virtual Display (macOS)**.
+When there is no real display to stream (lid closed and no other monitor), the app creates a virtual display with the client's resolution and refresh rate, and no driver is needed. With the lid open, it streams your real desktop. It switches by itself if you open or close the lid while streaming. You can turn this off in Configuration > Audio/Video with **Automatic Virtual Display (macOS)**.
 
 Limitations: no gamepad support, and the virtual display has no HDR.
 

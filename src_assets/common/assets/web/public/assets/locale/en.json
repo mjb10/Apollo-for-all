@@ -311,7 +311,7 @@
     "linux_virtual_display": "Automatic Virtual Display (Linux)",
     "linux_virtual_display_desc": "Create a virtual display with the client's resolution and refresh rate for every stream. The method is detected automatically. Connector-based virtual displays need the helper installed with the AppImage --install option.",
     "macos_virtual_display": "Automatic Virtual Display (macOS)",
-    "macos_virtual_display_desc": "Create a virtual display with the client's resolution and refresh rate for every stream, without a driver. While a client is connected, it is the main display. If it cannot be created, Apollo streams the configured display.",
+    "macos_virtual_display_desc": "When there is no real display to stream (lid closed and no other monitor), create a virtual one with the client's resolution and refresh rate, without a driver. With the lid open, Apollo streams your real desktop. It switches by itself if you open or close the lid while streaming.",
     "macos_virtual_display_ready": "The virtual display works on this Mac.",
     "macos_virtual_display_unavailable": "This version of macOS no longer has the function Apollo uses to create virtual displays. Streams will show the configured display until Apollo is updated.",
     "macos_virtual_display_failed": "macOS did not create the virtual display correctly, maybe because of a system update. Streams may show the configured display instead. Restart Apollo to check again.",

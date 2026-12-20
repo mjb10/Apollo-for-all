@@ -221,8 +221,14 @@ Otros puntos relacionados:
 
 ## Display virtual en macOS
 
-Código en `src/platform/macos/virtual_display/` (`create`, `remove`, `set_primary`, `active_display`). Lo usa `src/process.cpp` dentro de `#ifdef __APPLE__` y `src/platform/macos/input.cpp`.
+Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_client_connected`, `refresh`, `create`, `remove`, `active_display`, `check`). Lo usa `src/process.cpp` dentro de `#ifdef __APPLE__` y `src/platform/macos/input.cpp`.
 
+- Regla de decisión en `detail::wants_virtual`: con la tapa abierta nunca se crea la pantalla virtual. Con la tapa cerrada, solo si no hay otro monitor. En una Mac sin tapa, solo si no hay ningún monitor.
+- La decide un hilo propio, no el stream. Así el escritorio real vuelve aunque el stream se trabe.
+- `active_display()` se publica recién cuando la pantalla se puede capturar. macOS tarda entre 12 y 28 ms después de crearla o reordenarla. Si la captura empieza antes, falla con `CGLChoosePixelFormat() returned NULL`.
+- `src/platform/macos/power.{h,mm}` maneja la tapa y el sueño, y el proceso guardián (`--lid-guardian`) restaura el sueño normal si Apollo se cae.
+- El pedido al kernel de no dormir no se refleja en `AppleClamshellCausesSleep`. Por eso solo se comprueba cerrando la tapa.
+- `package` reescribe en las dylibs la ruta del entorno de build (`relocate_dylibs`).
 - Usa la clase privada `CGVirtualDisplay`, cargada por `NSClassFromString`. Cualquier fallo se loguea y se sigue con la pantalla configurada.
 - `vendorID` y `serialNum` no pueden ser 0. El serial sale de la identidad del cliente, igual que en Linux.
 - Los cambios de disposición usan `kCGConfigureForAppOnly`, así macOS los deshace si Apollo termina.

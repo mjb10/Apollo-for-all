@@ -1093,11 +1093,17 @@ editing the `conf` file in a text editor. Use the examples as reference.
     <tr>
         <td>Description</td>
         <td colspan="2">
-            Automatically create a virtual display with the client's resolution and refresh rate for every
-            stream, without installing any driver. While a client is connected, the virtual display is the
-            main display, the one with the menu bar. When all clients disconnect,
-            the real display becomes the main one again, and the virtual display is removed when the streamed
-            app quits. From 1600 pixels of height (4K, iPad, MacBook) it uses Retina (2x) mode so the interface
+            Create a virtual display with the client's resolution and refresh rate, without installing any
+            driver, but only when there is no real display to stream. With the lid open, Apollo always streams
+            the real desktop. With the lid closed and no other monitor, the virtual display becomes the main
+            display. With the lid closed and a monitor connected, Apollo streams that monitor. On a Mac without
+            a lid (such as a Mac mini), the virtual display is used only when no monitor is connected.
+            If the lid opens or closes during a stream, Apollo switches displays without dropping the
+            connection. While a client is connected, the Mac does not sleep when the lid closes. If the client
+            disconnects with the lid closed, Apollo waits 5 minutes for it to come back, then removes the
+            virtual display and the Mac sleeps as usual. A Mac that is already asleep with the lid closed
+            cannot accept a new connection.
+            From 1600 pixels of height (4K, iPad, MacBook) it uses Retina (2x) mode so the interface
             is not tiny, while the image keeps the client's pixels. It relies on the private `CGVirtualDisplay`
             class of macOS, which a system update may break; if the display cannot be created, Apollo streams
             the configured display. HDR is not supported, and only one virtual display exists at a time.
@@ -1115,7 +1121,7 @@ editing the `conf` file in a text editor. Use the examples as reference.
     </tr>
     <tr>
         <td>disabled</td>
-        <td>Stream the configured display, without creating a virtual one.</td>
+        <td>Always stream the configured display, and let the Mac sleep when the lid is closed.</td>
     </tr>
 </table>
 
