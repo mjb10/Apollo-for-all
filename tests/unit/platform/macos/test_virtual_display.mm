@@ -84,6 +84,20 @@ TEST(VirtualDisplayTest, SerialFromUid) {
 }
 
 /**
+ * @brief HDR headroom is transferFunction 1; SDR is 0.
+ */
+TEST(VirtualDisplayTest, TransferFunctionHdr) {
+  EXPECT_EQ(detail::transfer_function(true), 1u);
+}
+
+/**
+ * @brief SDR is transferFunction 0.
+ */
+TEST(VirtualDisplayTest, TransferFunctionSdr) {
+  EXPECT_EQ(detail::transfer_function(false), 0u);
+}
+
+/**
  * @brief A single display ends at the origin.
  */
 TEST(VirtualDisplayTest, ArrangeSingleDisplay) {
