@@ -76,6 +76,13 @@ namespace audio {
   using buffer_t = util::buffer_t<std::uint8_t>;
   using packet_t = std::pair<void *, buffer_t>;
   using audio_ctx_ref_t = safe::shared_t<audio_ctx_t>::ptr_t;
+#ifdef __APPLE__
+  /**
+   * Packets the queue between capture and encoder on macOS can hold. A full queue drops everything,
+   * so it must fit the whole capture buffer delay (200 ms, 40 packets of 5 ms).
+   */
+  constexpr std::uint32_t max_queued_packets = 50;
+#endif
 
   void capture(safe::mail_t mail, config_t config, void *channel_data);
 

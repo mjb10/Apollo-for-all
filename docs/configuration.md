@@ -753,10 +753,10 @@ editing the `conf` file in a text editor. Use the examples as reference.
             <br>
             **macOS:**
             <br>
-            Sunshine can only access microphones on macOS due to system limitations.
-            To stream system audio use
+            Leave this blank to capture the system audio (macOS 14.2 or later).
+            To capture an input device instead, enter its name. Loopback devices such as
             [Soundflower](https://github.com/mattingalls/Soundflower) or
-            [BlackHole](https://github.com/ExistentialAudio/BlackHole).
+            [BlackHole](https://github.com/ExistentialAudio/BlackHole) also work.
             <br>
             <br>
             **Windows:**

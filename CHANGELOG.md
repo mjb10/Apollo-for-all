@@ -14,6 +14,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - Build del AppImage dentro de un contenedor Docker (`apollo-dev`, imagen `apollo-dev:base`, que se arranca con `--init`; la base original era `ubuntu:22.04`).
 - Build de macOS (Apple Silicon) y `.dmg`: `scripts/macos_build.sh` (modos `env`, `submodules`, `cmake`, `build`, `package` y `all`). Las dependencias van en un entorno conda-forge dentro de `.cache/` (miniupnpc se compila desde fuente), y no se instala nada fuera del repo.
 - `bins/Apollo-macos-arm64.dmg`: `Apollo.app` con firma ad-hoc y sus dylibs dentro del bundle. Se instala en `/Applications`.
+- macOS: captura del audio del sistema sin driver, con Core Audio process taps (macOS 14.2 o posterior). Se usa cuando `audio_sink` está vacío. Portada de LizardByte/Sunshine#4209 y #6213.
+- `scripts/macos_build.sh test [filtro]`: compila y corre los tests en macOS.
 
 ### Cambiado
 
@@ -21,6 +23,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - `.ramas/` queda ignorada por `.gitignore`.
 - `MACOS_LINK_DIRECTORIES` (en `cmake/compile_definitions/macos.cmake`) se puede reemplazar desde la línea de comandos, para no tomar bibliotecas de Homebrew ni de MacPorts.
 - `.cache/` queda ignorada por `.gitignore`.
+- macOS: la cola entre la captura de audio y el encoder pasa de 30 a 50 paquetes, para que un atraso de la captura no descarte audio. En Linux y Windows no cambia.
 
 ### Corregido
 

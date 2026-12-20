@@ -8,6 +8,8 @@ En la rama `dev/macos-dmg` (sin push). Build de macOS arm64 aislado: `scripts/ma
 
 - **Build**: OK, con `-DBUILD_WERROR=ON`, en macOS 15.8 (Apple Silicon) con las Command Line Tools.
 - **Paquete**: `bins/Apollo-macos-arm64.dmg` (unos 29 MB; la app ocupa 64 MB). Firma ad-hoc válida (`codesign --verify --strict`), `Info.plist` válido, sin LC_RPATH, y todas las dylibs dentro de `Contents/Frameworks`. Necesita macOS 15.8 o posterior (la versión de la máquina de build).
+- **Audio del sistema**: funciona sin driver. Probado el 2026-12-20 en esta Mac (macOS 15.8.3, salida a 44.1 kHz) con una app de prueba que usa el mismo `av_audio.mm`: capturó un tono de 440 Hz en 2, 6 y 8 canales a 48 kHz, sin pérdidas, y silencio al cortar el tono. Falta probarlo en un stream real.
+- **Tests en macOS**: pasan los 28 de audio. Del resto corrieron 255: 222 pasan y 33 fallan, los mismos heredados de Sunshine que en Linux. No se corrieron `AudioTest`, `EncoderTest` ni `MouseHIDTest`, porque piden permisos en pantalla.
 - **Smoke test**: `--help` funciona.
 - **Prueba real**: pendiente. Hay que instalarla en `/Applications`, darle los permisos de Grabación de pantalla y Accesibilidad, y conectar un cliente.
 
@@ -17,10 +19,12 @@ En la rama `dev/macos-dmg` (sin push). Build de macOS arm64 aislado: `scripts/ma
 | D2. cmake<4, PATH limpio, sin ICU | `tarea/d2` | Integrada en `dev/macos-dmg` | Boost 1.89 no configura con CMake 4.x. |
 | D3. zlib y OpenSSL fijado | `tarea/d3` | Integrada en `dev/macos-dmg` | Simple-Web-Server forzaba el OpenSSL de Homebrew. |
 | F1. `boost::process::v1` y sin VLA | `tarea/f1` | Integrada en `dev/macos-dmg` | `misc.mm` e `input.cpp`. |
-| F2. Advertencias de clang | `tarea/f2` | Integrada en `dev/macos-dmg` | `video.cpp`, `stream.cpp` y `confighttp.cpp`. |
+| F2. Advertencias de clang | `tarea/f2` | Integrada en `dev/macos-dmg` | Se dejan visibles sin cortar el build, en `cmake/compile_definitions/macos.cmake`. El código compartido queda como en master. |
 | D4. Binario real dentro de la app | `tarea/d4` | Integrada en `dev/macos-dmg` | El install deja un symlink a `sunshine-<versión>`. |
 | D5. Versión mínima de macOS | `tarea/d5` | Integrada en `dev/macos-dmg` | `LSMinimumSystemVersion` sale de `CMAKE_OSX_DEPLOYMENT_TARGET`. |
 | Documentación | `tarea/doc-a`, `tarea/doc-b`, `tarea/doc-c` | Integrada en `dev/macos-dmg` | README, `AGENTS.md`, `CHANGELOG.md` y `STATUS.md`. |
+| A1-A3. Audio del sistema | `tarea/a1`, `tarea/a2`, `tarea/a3` | Integrada en `dev/macos-dmg` | Core Audio process taps, portado de LizardByte/Sunshine#4209 y #6213. |
+| I1. Cambios independientes por sistema | `tarea/i1` | Integrada en `dev/macos-dmg` | Lo de macOS en código compartido va dentro de `#ifdef __APPLE__`. |
 
 ## Estado actual
 
@@ -81,3 +85,4 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
 - KDE, GNOME y niri usan el método de conector.
 - Aislar el display virtual (apagar los otros monitores) no está implementado en Linux todavía.
 - Los modos por encima de 655.35 MHz de pixel clock reciben un refresh menor en el EDID.
+- macOS: el audio del sistema necesita macOS 14.2 o posterior y el permiso de grabación de audio. Sin el permiso, el stream va en silencio.

@@ -131,6 +131,7 @@ scripts/macos_build.sh cmake
 scripts/macos_build.sh build
 scripts/macos_build.sh package     # Apollo.app firmado ad-hoc y bins/Apollo-macos-arm64.dmg
 scripts/macos_build.sh all         # los cinco pasos en orden
+scripts/macos_build.sh test        # compila y corre los tests; acepta un filtro de GoogleTest
 ```
 
 Variables: `APOLLO_CACHE_DIR` (por defecto `<repo>/.cache`) y `APOLLO_OUT_DIR` (por defecto `<repo>/bins`). Para compilar desde un clone (por ejemplo `.ramas/build-macos`), pasar `APOLLO_CACHE_DIR=<repo principal>/.cache`, así se reutiliza el entorno.
@@ -153,6 +154,13 @@ Decisiones y por qué:
 - **Dylibs**: `package` copia a `Contents/Frameworks` las dylibs que no son del sistema y reescribe las referencias a `@executable_path/../Frameworks`. La libc++ siempre es la del sistema.
 - **Versión mínima**: el binario apunta a la versión de macOS de la máquina de build, y `LSMinimumSystemVersion` sale de `CMAKE_OSX_DEPLOYMENT_TARGET`.
 - Correr el binario (incluso `--version`) crea `~/.config/sunshine/`. En pruebas automáticas, usar solo `--help`.
+
+Audio en macOS:
+
+- Con `audio_sink` vacío se usa un tap global (`setupSystemTap` en `src/platform/macos/av_audio.mm`); con un nombre se usa AVFoundation (`setupMicrophone`).
+- El código sale de Sunshine (#4209, #6213). Conviene mantenerlo parecido para traer arreglos futuros.
+- Si falta el permiso, Core Audio no da error: entrega silencio.
+- `APOLLO_PUBLIC_AUDIO_TAP=1` hace visible el tap en Configuración de Audio MIDI, para depurar.
 
 ## Flujo de subagentes y clones
 

@@ -209,7 +209,9 @@ xattr -dr com.apple.quarantine /Applications/Apollo.app
 
 Apollo runs in the background, without a Dock icon. Open the web UI at https://localhost:47990 and grant Apollo **Screen Recording** and **Accessibility** in System Settings > Privacy & Security.
 
-Limitations (inherited from Sunshine on macOS): no virtual display, no gamepad support, and audio can only be captured from an input device. To stream system audio, use a loopback device such as BlackHole.
+Leave **Audio Sink** empty to stream the system audio, no driver needed. macOS asks for the **System Audio Recording** permission the first time Apollo starts, and without it the stream is silent. The Mac is muted while streaming unless the client also plays audio on the host. Because the app is signed ad-hoc, macOS may ask for the permissions again after installing a new build.
+
+Limitations: no virtual display and no gamepad support.
 
 To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is installed outside the repo):
 

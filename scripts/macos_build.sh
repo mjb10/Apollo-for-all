@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build Apollo on macOS (arm64) with every dependency isolated in .cache/, and package Apollo.app into a .dmg.
-# Usage: scripts/macos_build.sh env|submodules|cmake|build|package|all
+# Usage: scripts/macos_build.sh env|submodules|cmake|build|package|test [gtest-filter]|all
 # Nothing is installed outside the repo: micromamba, the conda-forge env, miniupnpc and the npm cache live in $APOLLO_CACHE_DIR.
 # The app must be installed in /Applications: the assets path is fixed at compile time.
 set -euo pipefail
@@ -9,6 +9,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CACHE="${APOLLO_CACHE_DIR:-$REPO/.cache}"
 OUT_DIR="${APOLLO_OUT_DIR:-$REPO/bins}"
 BUILD="$REPO/build"
+TEST_BUILD="$BUILD/macos-tests"
 ENV_DIR="$CACHE/macos-env"
 MAMBA="$CACHE/micromamba/bin/micromamba"
 APP_NAME=Apollo
@@ -141,9 +142,31 @@ write_info_plist() {
   <true/>
   <key>NSMicrophoneUsageDescription</key>
   <string>Apollo captures audio from an input device to stream it to Moonlight/Artemis clients.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Apollo captures the system audio to stream it to Moonlight/Artemis clients.</string>
 </dict>
 </plist>
 PLIST
+}
+
+# Configures a CMake build dir with the macOS arguments; extra arguments go last.
+configure() {
+  local dir="$1"
+  shift
+  # OpenSSL cache vars are pinned because third-party/Simple-Web-Server forces Homebrew's OpenSSL when it exists.
+  cmake -G Ninja -S "$REPO" -B "$dir" \
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=ON -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DCMAKE_PREFIX_PATH="$ENV_DIR" -DOPENSSL_ROOT_DIR="$ENV_DIR" \
+    -DOPENSSL_INCLUDE_DIR="$ENV_DIR/include" -DOPENSSL_SSL_LIBRARY="$ENV_DIR/lib/libssl.dylib" \
+    -DOPENSSL_CRYPTO_LIBRARY="$ENV_DIR/lib/libcrypto.dylib" \
+    -DCMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/opt/local;/usr/local" \
+    -DMACOS_LINK_DIRECTORIES="$ENV_DIR/lib" \
+    -DBOOST_USE_STATIC=ON \
+    -DBOOST_LOCALE_ENABLE_ICU=OFF \
+    -DCMAKE_INSTALL_PREFIX="$APP_ROOT/Contents/Resources" -DSUNSHINE_ASSETS_DIR=assets \
+    -DSUNSHINE_EXECUTABLE_PATH="$APP_ROOT/Contents/MacOS/sunshine" \
+    "$@"
 }
 
 case "${1:-}" in
@@ -186,19 +209,16 @@ case "${1:-}" in
     ;;
 
   cmake)
-    # OpenSSL cache vars are pinned because third-party/Simple-Web-Server forces Homebrew's OpenSSL when it exists.
-    cmake -G Ninja -S "$REPO" -B "$BUILD" \
-      -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=ON -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF \
-      -DCMAKE_OSX_ARCHITECTURES=arm64 \
-      -DCMAKE_PREFIX_PATH="$ENV_DIR" -DOPENSSL_ROOT_DIR="$ENV_DIR" \
-      -DOPENSSL_INCLUDE_DIR="$ENV_DIR/include" -DOPENSSL_SSL_LIBRARY="$ENV_DIR/lib/libssl.dylib" \
-      -DOPENSSL_CRYPTO_LIBRARY="$ENV_DIR/lib/libcrypto.dylib" \
-      -DCMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/opt/local;/usr/local" \
-      -DMACOS_LINK_DIRECTORIES="$ENV_DIR/lib" \
-      -DBOOST_USE_STATIC=ON \
-      -DBOOST_LOCALE_ENABLE_ICU=OFF \
-      -DCMAKE_INSTALL_PREFIX="$APP_ROOT/Contents/Resources" -DSUNSHINE_ASSETS_DIR=assets \
-      -DSUNSHINE_EXECUTABLE_PATH="$APP_ROOT/Contents/MacOS/sunshine"
+    configure "$BUILD"
+    ;;
+
+  test)
+    # Separate build dir with BUILD_TESTS=ON (the last -D wins), so the app build is left alone.
+    configure "$TEST_BUILD" -DBUILD_TESTS=ON
+    cmake --build "$TEST_BUILD" --target test_sunshine
+    # HOME is redirected so the tests never touch ~/.config/sunshine.
+    mkdir -p "$TEST_BUILD/home"
+    (cd "$TEST_BUILD/tests" && HOME="$TEST_BUILD/home" ./test_sunshine --gtest_filter="${2:-*}")
     ;;
 
   build)

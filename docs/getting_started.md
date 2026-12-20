@@ -397,11 +397,9 @@ systemctl --user enable sunshine
 ```
 
 ### macOS
-The first time you start Sunshine, you will be asked to grant access to screen recording and your microphone.
+The first time you start Sunshine, you will be asked to grant access to screen recording and to system audio recording (and to the microphone only if you set an input device in `audio_sink`).
 
-Sunshine can only access microphones on macOS due to system limitations. To stream system audio use
-[Soundflower](https://github.com/mattingalls/Soundflower) or
-[BlackHole](https://github.com/ExistentialAudio/BlackHole).
+Native system audio capture works on macOS 14.2 or later when [audio_sink](configuration.md#audio_sink) is left empty. If you prefer your own loopback device, you can use [Soundflower](https://github.com/mattingalls/Soundflower) or [BlackHole](https://github.com/ExistentialAudio/BlackHole) by entering its name in [audio_sink](configuration.md#audio_sink).
 
 > [!NOTE]
 > Command Keys are not forwarded by Moonlight. Right Option-Key is mapped to CMD-Key.

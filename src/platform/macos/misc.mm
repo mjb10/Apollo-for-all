@@ -27,9 +27,11 @@
 
 // local includes
 #include "misc.h"
+#include "src/config.h"
 #include "src/entry_handler.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/platform/macos/av_audio.h"
 
 using namespace std::literals;
 namespace fs = std::filesystem;
@@ -82,6 +84,19 @@ namespace platf {
 #pragma clang diagnostic pop
     // Record that we determined that we have the screen capture permission.
     screen_capture_allowed = true;
+
+#ifndef SUNSHINE_TESTS
+    // Ask for the system audio permission now. Otherwise macOS would ask on the first stream,
+    // when maybe nobody is in front of the Mac.
+    if (config::audio.stream && config::audio.sink.empty()) {
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (!request_system_audio_permission()) {
+          BOOST_LOG(warning) << "System audio permission was not granted or the audio tap could not be created"sv;
+        }
+      });
+    }
+#endif
+
     return std::make_unique<deinit_t>();
   }
 

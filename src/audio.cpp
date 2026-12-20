@@ -196,6 +196,9 @@ namespace audio {
     }
 
     auto frame_size = config.packetDuration * stream.sampleRate / 1000;
+#ifdef __APPLE__
+    control->set_host_audio_enabled(config.flags[config_t::HOST_AUDIO]);
+#endif
     auto mic = control->microphone(stream.mapping, stream.channelCount, stream.sampleRate, frame_size);
     if (!mic) {
       return;
@@ -207,7 +210,11 @@ namespace audio {
     // Capture takes place on this thread
     platf::adjust_thread_priority(platf::thread_priority_e::critical);
 
+#ifdef __APPLE__
+    auto samples = std::make_shared<sample_queue_t::element_type>(max_queued_packets);
+#else
     auto samples = std::make_shared<sample_queue_t::element_type>(30);
+#endif
     std::thread thread {encodeThread, samples, config, channel_data};
 
     auto fg = util::fail_guard([&]() {
