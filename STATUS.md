@@ -46,7 +46,7 @@ Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS 
 | ST1. Mensaje dañado | `tarea/st1` | Integrada en `dev/macos-dmg` | Se descarta el mensaje; el stream se corta solo tras 20 seguidos. |
 | LP1. Permiso de administrador | `tarea/lp1` | Integrada en `dev/macos-dmg` | Pide una vez la contraseña para `pmset disablesleep`. |
 | LP2. No dormir sin cargador | `tarea/lp2` | Integrada en `dev/macos-dmg` | Con la tapa cerrada, la Mac sigue despierta al desenchufar el cargador. |
-| FX1. Cierre de tapa tras enchufar el cargador | `tarea/fx1` | Integrada en `dev/macos-dmg` | La marca del kernel se renueva en cada pasada, y la pantalla se vuelve a crear si la Mac queda despierta a medias. |
+| FX1. Cierre de tapa tras enchufar el cargador | `tarea/fx1` | Integrada en master. Falta la prueba manual (pendiente 5) | La marca del kernel se renueva en cada pasada, y la pantalla se vuelve a crear si la Mac queda despierta a medias. |
 
 ## Estado actual
 
@@ -100,7 +100,10 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
 2. Opcional: actualizar los 33 tests upstream que fallan.
 3. Opcional: corregir la URL de captura muerta en `metainfo.xml`, para que pase el paso de validación.
 4. macOS: soporte de gamepads. Hoy no funcionan: las funciones de gamepad de `src/platform/macos/input.cpp` están sin implementar. Sunshine los agregó en 2026 ([#5807](https://github.com/LizardByte/Sunshine/pull/5807)) con [libvirtualhid](https://github.com/LizardByte/libvirtualhid), pero esa vía usa un servicio aparte con licencia paga y un entitlement de Apple (`com.apple.developer.hid.virtual.device`), que una app sin cuenta de desarrollador de Apple no puede tener. Falta evaluar si hay otra vía.
-5. macOS: confirmar en la Mac real que el stream sigue al cerrar la tapa 1 o 2 segundos después de enchufar el cargador. La corrección está hecha (`tarea/fx1`), pero no se puede simular sin cerrar la tapa.
+5. **Prueba manual pendiente** (macOS, versión 0.1.1): confirmar en la Mac real que el stream sigue si la tapa se cierra justo después de enchufar o desenchufar el cargador. La corrección compila y pasa sus tests, pero la falla no se puede simular sin cerrar la tapa. Pasos, para repetir varias veces porque la falla no aparecía siempre:
+   - Con la tapa abierta, conectarse desde Moonlight, enchufar el cargador y cerrar la tapa 1 o 2 segundos después. La imagen puede tardar unos segundos, pero el stream tiene que seguir.
+   - Abrir la tapa, desenchufar el cargador y cerrarla enseguida.
+   - Con la tapa cerrada, enchufar y desenchufar el cargador.
 
 ## Limitaciones conocidas
 
