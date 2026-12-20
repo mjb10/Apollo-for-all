@@ -71,7 +71,7 @@ namespace platf::vdisplay {
     constexpr std::uint32_t max_displays = 64;
     constexpr auto follow_interval = 250ms;  ///< How often the lid and the displays are checked while an app is followed.
     constexpr auto lid_grace = 5min;  ///< Keeps the virtual display this long after the last client with the lid closed, so a client can come back before the Mac sleeps.
-    constexpr auto awake_interval = 5s;  ///< How often the sleep block is renewed while the virtual display is in use.
+    constexpr auto wake_interval = 1s;  ///< How often the Mac is woken up while it is half awake with the lid closed.
     constexpr auto create_retry = 10s;  ///< Wait before trying again after the creation failed.
 
     std::mutex follow_mutex;  ///< Serializes follow and unfollow. Always taken before state_mutex; the follower thread never takes it.
@@ -577,7 +577,8 @@ namespace platf::vdisplay {
       bool client = false;  ///< Whether a client is connected to the followed app.
       std::chrono::steady_clock::time_point grace_until {};  ///< Until then the app counts as in use, even without a client.
       std::chrono::steady_clock::time_point next_attempt {};  ///< Earliest time to try creating the display again.
-      std::chrono::steady_clock::time_point next_awake {};  ///< Next time the sleep block is renewed.
+      bool asleep = false;  ///< The Mac started to sleep with the lid closed, so it is being woken up.
+      std::chrono::steady_clock::time_point next_wake {};  ///< Next time the Mac is woken up while asleep.
       std::uint32_t round = 0;  ///< Changes on each follow and unfollow, so an old thread knows it must stop.
       std::condition_variable wake;  ///< Wakes the thread on unfollow.
       std::thread thread;  ///< Runs run_follower while following.
@@ -613,20 +614,38 @@ namespace platf::vdisplay {
       const bool real = detail::has_real_display(displays, lid);
 
       // Must be set BEFORE the lid closes, so it runs even with the lid open. The grace only exists with the lid closed or absent.
+      // macOS clears the flag when the charger is plugged in or unplugged, so it is renewed on every pass: a longer pause
+      // leaves time to close the lid without it.
       if (in_use) {
-        if (now >= f.next_awake) {
-          power::prevent_lid_sleep(true);
-          f.next_awake = now + awake_interval;
-        }
+        power::prevent_lid_sleep(true);
       }
       // Sleep is blocked only with the lid closed, so the user can still put the Mac to sleep by hand.
       const bool block = in_use && lid == power::lid_e::closed;
-      if (block) {
-        power::block_sleep(true);
+      // Only wake the Mac if its sleep is blocked: otherwise it is meant to sleep (no permission, or the battery is almost empty).
+      const bool asleep = block && power::block_sleep(true) && !power::fully_awake();
+      if (asleep) {
+        if (!f.asleep) {
+          f.asleep = true;
+          f.next_wake = {};
+          BOOST_LOG(info) << "The Mac started to sleep when the lid was closed: waking it up";
+        }
+        if (now >= f.next_wake) {
+          power::wake_display();
+          f.next_wake = now + wake_interval;
+        }
+      } else if (f.asleep) {
+        f.asleep = false;
+        f.next_attempt = {};
+        if (block && current_id != 0) {
+          // A virtual display that was there while the displays were off never gives images again.
+          // With the lid open again, the normal path below removes it after the real display is ready.
+          BOOST_LOG(info) << "The Mac is awake again: creating the virtual display again";
+          destroy_locked();
+        }
       }
 
       const bool want = detail::wants_virtual(in_use, lid, real);
-      if (want && current_id == 0 && now >= f.next_attempt) {
+      if (want && current_id == 0 && !asleep && now >= f.next_attempt) {
         BOOST_LOG(info) << "No real display to stream: using a virtual one";
         if (!create_checked(f.request, true)) {
           f.next_attempt = now + create_retry;
@@ -773,7 +792,8 @@ namespace platf::vdisplay {
       f.client = false;
       ++f.round;
       f.next_attempt = {};
-      f.next_awake = {};
+      f.asleep = false;
+      f.next_wake = {};
       f.grace_until = power::lid() == power::lid_e::open ? std::chrono::steady_clock::time_point {} : now + lid_grace;
       f.running = true;
 

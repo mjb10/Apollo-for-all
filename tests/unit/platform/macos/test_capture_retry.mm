@@ -30,15 +30,15 @@ TEST(CaptureRetryTest, FirstFailureRetries) {
 }
 
 /**
- * @brief Failures every 3 s are retried until the 10 s limit, which gives up at 12 s.
+ * @brief Failures every 5 s are retried until the 20 s limit, which gives up at 20 s.
  */
 TEST(CaptureRetryTest, GivesUpAfterLimit) {
   capture_retry_t retry;
   EXPECT_TRUE(retry.keep_trying(base + 0s));
-  EXPECT_TRUE(retry.keep_trying(base + 3s));
-  EXPECT_TRUE(retry.keep_trying(base + 6s));
-  EXPECT_TRUE(retry.keep_trying(base + 9s));
-  EXPECT_FALSE(retry.keep_trying(base + 12s));
+  EXPECT_TRUE(retry.keep_trying(base + 5s));
+  EXPECT_TRUE(retry.keep_trying(base + 10s));
+  EXPECT_TRUE(retry.keep_trying(base + 15s));
+  EXPECT_FALSE(retry.keep_trying(base + 20s));
 }
 
 /**
@@ -47,11 +47,11 @@ TEST(CaptureRetryTest, GivesUpAfterLimit) {
 TEST(CaptureRetryTest, FailureAfterGivingUpRetries) {
   capture_retry_t retry;
   EXPECT_TRUE(retry.keep_trying(base + 0s));
-  EXPECT_TRUE(retry.keep_trying(base + 3s));
-  EXPECT_TRUE(retry.keep_trying(base + 6s));
-  EXPECT_TRUE(retry.keep_trying(base + 9s));
-  EXPECT_FALSE(retry.keep_trying(base + 12s));
+  EXPECT_TRUE(retry.keep_trying(base + 5s));
+  EXPECT_TRUE(retry.keep_trying(base + 10s));
   EXPECT_TRUE(retry.keep_trying(base + 15s));
+  EXPECT_FALSE(retry.keep_trying(base + 20s));
+  EXPECT_TRUE(retry.keep_trying(base + 25s));
 }
 
 /**
@@ -60,9 +60,9 @@ TEST(CaptureRetryTest, FailureAfterGivingUpRetries) {
 TEST(CaptureRetryTest, ResetStartsOver) {
   capture_retry_t retry;
   EXPECT_TRUE(retry.keep_trying(base + 0s));
-  EXPECT_TRUE(retry.keep_trying(base + 9s));
+  EXPECT_TRUE(retry.keep_trying(base + 15s));
   retry.reset();
-  EXPECT_TRUE(retry.keep_trying(base + 12s));
+  EXPECT_TRUE(retry.keep_trying(base + 25s));
 }
 
 /**

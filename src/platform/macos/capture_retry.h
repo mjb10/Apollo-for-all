@@ -17,7 +17,8 @@ namespace platf {
   public:
     using time_point = std::chrono::steady_clock::time_point;
 
-    static constexpr auto limit = std::chrono::seconds {10};  ///< Give up after failing for this long.
+    /// Give up after failing for this long. Waking the Mac and creating the virtual display can take several seconds.
+    static constexpr auto limit = std::chrono::seconds {20};
     static constexpr auto series_gap = std::chrono::seconds {30};  ///< A failure this long after the previous one starts a new series.
 
     /**

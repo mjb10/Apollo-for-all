@@ -174,7 +174,7 @@ Captura de pantalla en macOS:
 - Usa ScreenCaptureKit (`src/platform/macos/sc_capture.{h,mm}`), adaptado de Sunshine (#5511, #6160, #6214). Conviene mantenerlo parecido para traer arreglos futuros.
 - `AVCaptureScreenInput` se quitó: necesita un contexto OpenGL, que macOS no dio para una pantalla virtual con la tapa cerrada, y no vuelve a mostrar el cursor después de que una app lo oculta (LizardByte/Sunshine#3433).
 - Con la pantalla quieta no llegan cuadros. `capture()` repite el último cada 16 ms.
-- Toda espera a macOS tiene un límite. Si la captura falla durante 10 s seguidos, termina el stream (`capture_retry.h`).
+- Toda espera a macOS tiene un límite. Si la captura falla durante 20 s seguidos, termina el stream (`capture_retry.h`).
 - En macOS la captura y la codificación corren en el mismo hilo (`encode_run_sync` en `src/video.cpp`).
 - Sin el permiso de grabación de pantalla, Apollo arranca con "Unable to find display or encoder during startup" y el cliente recibe el error 503. Si la app figura activada y aun así falla, el permiso quedó atado a otra firma: `tccutil reset All io.github.apollo-for-all.apollo` y volver a darlo. Apollo ya hace ese reset solo cuando cambia la firma (ver "Permisos en macOS").
 
@@ -274,6 +274,7 @@ Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_cli
 - La contraseña la pide la ventana de macOS, una sola vez; Apollo no la ve. Instala `/etc/sudoers.d/apollo-lid-<uid>`, que deja correr sin contraseña solo `/usr/bin/pmset -a disablesleep 1` y `... 0`.
 - `disablesleep` solo se activa con un stream en uso y la tapa cerrada, y nunca con batería en 5% o menos. Como queda guardado en el sistema aunque se reinicie la Mac, antes se crea `~/.config/sunshine/macos_sleep_blocked`. La borran el fin del stream, abrir la tapa, el proceso guardián y el arranque siguiente de Apollo.
 - Nunca correr en pruebas automáticas el binario con `--lid-permission` (abre la ventana de contraseña) ni llamar a `block_sleep`.
+- `powerd` borra la marca del kernel al enchufar y al desenchufar el cargador, por eso se renueva en cada pasada (250 ms). Si la Mac queda despierta a medias (`power::fully_awake()` da false), una pantalla virtual creada en ese estado nunca da imagen: hay que despertar la Mac y crearla de nuevo.
 
 ## Secretos
 

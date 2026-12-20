@@ -50,3 +50,4 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - macOS: el mouse seguía apuntando a la pantalla del arranque aunque ya no estuviera conectada. Ahora sigue a la que se transmite.
 - macOS: la Mac se dormía al desenchufar el cargador con la tapa cerrada durante un stream.
 - macOS: un mensaje de control que no se podía verificar cortaba el stream. Ahora se descarta y el stream solo se corta si fallan 20 seguidos.
+- macOS: si la tapa se cerraba justo después de enchufar o desenchufar el cargador, la Mac empezaba a dormirse, la pantalla virtual no daba imagen y el stream se cortaba.
