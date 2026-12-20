@@ -1,7 +1,8 @@
 #!/bin/bash
 # Build Apollo on macOS (arm64) with every dependency isolated in .cache/, and package Apollo.app into a .dmg.
-# Usage: scripts/macos_build.sh env|submodules|cmake|build|package|test [gtest-filter]|all
+# Usage: scripts/macos_build.sh env|submodules|cmake|build|package|test [gtest-filter]|cert|all
 # Nothing is installed outside the repo: micromamba, the conda-forge env, miniupnpc and the npm cache live in $APOLLO_CACHE_DIR.
+# Exception: 'cert' creates a local self-signed signing certificate in $APOLLO_SIGN_DIR (see create_certificate).
 # The app must be installed in /Applications: the assets path is fixed at compile time.
 set -euo pipefail
 
@@ -17,6 +18,18 @@ APP_ROOT="/Applications/$APP_NAME.app"
 STAGE="$BUILD/stage"
 APP="$STAGE$APP_ROOT"
 DMG="$OUT_DIR/$APP_NAME-macos-arm64.dmg"
+# Self-signed certificate for a stable signature. It lives outside the repo so that cleaning .cache/ does not lose it.
+SIGN_DIR="${APOLLO_SIGN_DIR:-$HOME/Library/Application Support/Apollo-for-all/signing}"
+SIGN_KEYCHAIN="$SIGN_DIR/apollo-signing.keychain-db"
+SIGN_PASSWORD_FILE="$SIGN_DIR/keychain-password"
+SIGN_NAME="Apollo-for-all local build"
+SIGN_ARGS=()
+SIGN_USED_CERT=0
+USER_KEYCHAINS=""
+USER_KEYCHAIN_ITEMS=()
+_CERT_TMP=""
+_CERT_MADE_KC=0
+_CERT_MADE_PW=0
 # cmake<4: Boost 1.89 (FetchContent) fails to configure with CMake 4.x (source_group in libs/locale).
 PACKAGES=("cmake<4" ninja pkg-config openssl libopus nodejs zlib)
 MINIUPNPC_TAG=miniupnpc_2_2_8
@@ -219,6 +232,161 @@ configure() {
     "$@"
 }
 
+# Saves the user's keychain search list (paths only), so it can be put back exactly as it was.
+save_user_keychains() {
+  local line
+  # Our own keychain is left out: a leftover from a run that was killed must not be saved as the user's.
+  USER_KEYCHAINS="$(security list-keychains -d user | grep -v -F "\"$SIGN_KEYCHAIN\"" || true)"
+  USER_KEYCHAIN_ITEMS=()
+  while IFS= read -r line; do
+    # Each line looks like:    "/path/to/keychain-db"
+    line="${line#*\"}"
+    line="${line%\"*}"
+    [ -n "$line" ] || continue
+    USER_KEYCHAIN_ITEMS+=("$line")
+  done <<< "$USER_KEYCHAINS"
+}
+
+# Puts the user's keychain search list back, only if it differs from the saved one (our keychain counts as a
+# difference, so a leftover from a killed run is removed). An empty saved list is never written back.
+restore_user_keychains() {
+  local now
+  now="$(security list-keychains -d user 2>/dev/null || true)"
+  if [ -n "$USER_KEYCHAINS" ] && [ "$now" != "$USER_KEYCHAINS" ] && [ "${#USER_KEYCHAIN_ITEMS[@]}" -gt 0 ]; then
+    security list-keychains -d user -s "${USER_KEYCHAIN_ITEMS[@]}" >/dev/null 2>&1 || true
+  fi
+}
+
+# On exit: remove the temporary dir; if this run failed midway, delete only what it created.
+cleanup_certificate() {
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if [ "$_CERT_MADE_KC" = 1 ]; then
+      security delete-keychain "$SIGN_KEYCHAIN" >/dev/null 2>&1 || true
+    fi
+    if [ "$_CERT_MADE_PW" = 1 ]; then
+      rm -f "$SIGN_PASSWORD_FILE"
+    fi
+  fi
+  if [ -n "$_CERT_TMP" ]; then
+    rm -rf "$_CERT_TMP"
+  fi
+  restore_user_keychains
+}
+
+# Creates the local self-signed code-signing certificate (RSA 2048, 10 years) and its keychain, once.
+# An existing keychain is never replaced. Everything lives in $SIGN_DIR, which is private (700) and not for git;
+# the password is random, stored in a 600 file, and never printed. The default keychain and login.keychain-db are
+# never touched: every security command gets the keychain path explicitly.
+create_certificate() {
+  if [ -e "$SIGN_KEYCHAIN" ]; then
+    echo "signing keychain already exists, not replaced: $SIGN_KEYCHAIN" >&2
+    return 0
+  fi
+  if [ -d "$SIGN_DIR" ] && [ -n "$(ls -A "$SIGN_DIR")" ]; then
+    echo "error: $SIGN_DIR already has other files and nothing was touched. Remove them by hand, then run 'cert' again." >&2
+    exit 1
+  fi
+
+  umask 077
+  mkdir -p "$SIGN_DIR"
+  chmod 700 "$SIGN_DIR"
+  save_user_keychains
+  trap cleanup_certificate EXIT
+  _CERT_TMP="$(mktemp -d "$SIGN_DIR/tmp.XXXXXX")"
+
+  /usr/bin/openssl rand -hex 32 > "$SIGN_PASSWORD_FILE"
+  chmod 600 "$SIGN_PASSWORD_FILE"
+  _CERT_MADE_PW=1
+  local pw ids enddate
+  pw="$(cat "$SIGN_PASSWORD_FILE")"
+
+  cat > "$_CERT_TMP/req.cnf" <<EOF
+[req]
+distinguished_name=dn
+prompt=no
+x509_extensions=v3
+[dn]
+CN=$SIGN_NAME
+[v3]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=critical,codeSigning
+EOF
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -keyout "$_CERT_TMP/key.pem" -out "$_CERT_TMP/cert.pem" \
+    -days 3650 -config "$_CERT_TMP/req.cnf" >/dev/null 2>&1
+
+  security create-keychain -p "$pw" "$SIGN_KEYCHAIN" >/dev/null
+  _CERT_MADE_KC=1
+  security set-keychain-settings "$SIGN_KEYCHAIN"
+  security unlock-keychain -p "$pw" "$SIGN_KEYCHAIN"
+  security import "$_CERT_TMP/key.pem" -k "$SIGN_KEYCHAIN" -T /usr/bin/codesign >/dev/null
+  security import "$_CERT_TMP/cert.pem" -k "$SIGN_KEYCHAIN" >/dev/null
+  security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$SIGN_KEYCHAIN" >/dev/null 2>&1
+
+  ids="$(security find-identity -p codesigning "$SIGN_KEYCHAIN" 2>/dev/null || true)"
+  case "$ids" in
+    *"\"$SIGN_NAME\""*) ;;
+    *) echo "error: the certificate was not imported correctly" >&2; exit 1 ;;
+  esac
+
+  enddate="$(/usr/bin/openssl x509 -in "$_CERT_TMP/cert.pem" -noout -enddate)"
+  security lock-keychain "$SIGN_KEYCHAIN"
+  restore_user_keychains
+
+  echo "signing keychain created: $SIGN_KEYCHAIN"
+  echo "certificate: $SIGN_NAME, expires: ${enddate#notAfter=}"
+  echo "$SIGN_DIR is private: do not share it or commit it to git."
+}
+
+# Fills SIGN_ARGS for codesign. With the local certificate, the designated requirement is the identifier plus the
+# certificate, so it stays the same across builds and macOS keeps the permissions. Without it: ad-hoc, with a note.
+setup_signing() {
+  SIGN_ARGS=()
+  SIGN_USED_CERT=0
+  if [ ! -e "$SIGN_KEYCHAIN" ]; then
+    SIGN_ARGS=(--sign -)
+    echo "note: ad-hoc signature, macOS will ask for the permissions again after every build; run 'scripts/macos_build.sh cert' once to avoid it" >&2
+    return 0
+  fi
+
+  local ids hash
+  [ -r "$SIGN_PASSWORD_FILE" ] || { echo "error: missing $SIGN_PASSWORD_FILE" >&2; exit 1; }
+  if ! security unlock-keychain -p "$(cat "$SIGN_PASSWORD_FILE")" "$SIGN_KEYCHAIN" >/dev/null 2>&1; then
+    echo "error: cannot unlock $SIGN_KEYCHAIN" >&2
+    exit 1
+  fi
+  ids="$(security find-identity -p codesigning "$SIGN_KEYCHAIN" 2>/dev/null || true)"
+  hash="$(printf '%s\n' "$ids" | awk -v n="\"$SIGN_NAME\"" 'index($0, n) { print $2; exit }')"
+  if [ -z "$hash" ]; then
+    echo "error: identity '$SIGN_NAME' not found in $SIGN_KEYCHAIN" >&2
+    exit 1
+  fi
+
+  SIGN_ARGS=(--keychain "$SIGN_KEYCHAIN" --timestamp=none --sign "$hash")
+  SIGN_USED_CERT=1
+}
+
+# codesign only finds the signing keychain when it is in the search list, so it is added right before the
+# first codesign and removed by end_signing. The rest of the time other apps never see it.
+begin_signing() {
+  [ "$SIGN_USED_CERT" = 1 ] || return 0
+  security unlock-keychain -p "$(cat "$SIGN_PASSWORD_FILE")" "$SIGN_KEYCHAIN" >/dev/null 2>&1 || {
+    echo "error: cannot unlock $SIGN_KEYCHAIN" >&2
+    exit 1
+  }
+  save_user_keychains
+  trap restore_user_keychains EXIT
+  security list-keychains -d user -s "${USER_KEYCHAIN_ITEMS[@]+"${USER_KEYCHAIN_ITEMS[@]}"}" "$SIGN_KEYCHAIN"
+}
+
+# Restores the search list FIRST, then locks the signing keychain.
+end_signing() {
+  [ "$SIGN_USED_CERT" = 1 ] || return 0
+  restore_user_keychains
+  security lock-keychain "$SIGN_KEYCHAIN" || true
+}
+
 case "${1:-}" in
   env)
     if [ ! -x "$MAMBA" ]; then
@@ -276,6 +444,8 @@ case "${1:-}" in
     ;;
 
   package)
+    # First, so a missing or broken keychain fails before anything is built.
+    setup_signing
     rm -rf "$STAGE"
     DESTDIR="$STAGE" cmake --install "$BUILD"
 
@@ -296,15 +466,25 @@ case "${1:-}" in
     # Must run before signing: rewriting the bytes invalidates the signature.
     relocate_dylibs
 
-    # Ad-hoc signing: dylibs first, then the bundle.
+    # Signing (setup_signing): the local certificate if it exists, otherwise ad-hoc. Dylibs first, then the bundle.
     shopt -s nullglob
     dylibs=("$APP/Contents/Frameworks/"*.dylib)
     shopt -u nullglob
+    begin_signing
     if [ "${#dylibs[@]}" -gt 0 ]; then
-      codesign --force --sign - "${dylibs[@]}"
+      codesign --force "${SIGN_ARGS[@]}" "${dylibs[@]}"
     fi
-    codesign --force --sign - "$APP"
+    codesign --force "${SIGN_ARGS[@]}" "$APP"
+    end_signing
     codesign --verify --strict --verbose=2 "$APP"
+    if [ "$SIGN_USED_CERT" = 1 ]; then
+      # The requirement must name the certificate, not the binary hash (cdhash), or permissions would not survive.
+      designated="$(codesign -d -r- "$APP" 2>&1)"
+      case "$designated" in
+        *certificate*) ;;
+        *) echo "error: the designated requirement does not name the certificate: $designated" >&2; exit 1 ;;
+      esac
+    fi
 
     DMG_ROOT="$BUILD/dmgroot"
     rm -rf "$DMG_ROOT" && mkdir -p "$DMG_ROOT" "$OUT_DIR"
@@ -314,6 +494,10 @@ case "${1:-}" in
     hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_ROOT" -fs HFS+ -format UDZO -ov "$DMG"
     hdiutil verify "$DMG"
     echo "DMG: $DMG"
+    ;;
+
+  cert)
+    create_certificate
     ;;
 
   all)
