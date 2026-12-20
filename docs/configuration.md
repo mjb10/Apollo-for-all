@@ -245,6 +245,7 @@ editing the `conf` file in a text editor. Use the examples as reference.
         <td>Description</td>
         <td colspan="2">
             Whether to be notified of new pre-release versions of Sunshine.
+            @note{Not available on macOS, where Apollo does not look for new versions.}
         </td>
     </tr>
     <tr>

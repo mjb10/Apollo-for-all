@@ -26,6 +26,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - `MACOS_LINK_DIRECTORIES` (en `cmake/compile_definitions/macos.cmake`) se puede reemplazar desde la línea de comandos, para no tomar bibliotecas de Homebrew ni de MacPorts.
 - `.cache/` queda ignorada por `.gitignore`.
 - macOS: la cola entre la captura de audio y el encoder pasa de 30 a 50 paquetes, para que un atraso de la captura no descarte audio. En Linux y Windows no cambia.
+- macOS: la página de inicio ya no busca ni ofrece versiones nuevas del Apollo original, que no tienen build de macOS.
 
 ### Corregido
 
