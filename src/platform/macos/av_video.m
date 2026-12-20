@@ -65,6 +65,12 @@
 
   CFRelease(mode);
 
+  // Lets capture: know when the session fails, instead of waiting for frames that will never come.
+  [[NSNotificationCenter defaultCenter] addObserver:self
+                                           selector:@selector(sessionFailed:)
+                                               name:AVCaptureSessionRuntimeErrorNotification
+                                             object:self.session];
+
   AVCaptureScreenInput *screenInput = [[AVCaptureScreenInput alloc] initWithDisplayID:self.displayID];
   [screenInput setMinFrameDuration:self.minFrameDuration];
 
@@ -72,6 +78,8 @@
     [self.session addInput:screenInput];
   } else {
     [screenInput release];
+    // dealloc handles a partly built object: every field it releases is set above or nil.
+    [self release];
     return nil;
   }
 
@@ -81,6 +89,7 @@
 }
 
 - (void)dealloc {
+  [[NSNotificationCenter defaultCenter] removeObserver:self];
   [self.videoOutputs release];
   [self.captureCallbacks release];
   [self.captureSignals release];
@@ -93,8 +102,14 @@
   self.frameHeight = frameHeight;
 }
 
+- (void)sessionFailed:(NSNotification *)notification {
+  self.failed = YES;
+}
+
 - (dispatch_semaphore_t)capture:(FrameCallbackBlock)frameCallback {
   @synchronized(self) {
+    self.failed = NO;
+
     AVCaptureVideoDataOutput *videoOutput = [[AVCaptureVideoDataOutput alloc] init];
 
     [videoOutput setVideoSettings:@{
@@ -130,24 +145,80 @@
   }
 }
 
+- (void)cancelCapture:(dispatch_semaphore_t)signal {
+  AVCaptureVideoDataOutput *videoOutput = nil;
+  @synchronized(self) {
+    AVCaptureConnection *found = nil;
+    for (AVCaptureConnection *connection in [self.captureSignals keyEnumerator]) {
+      if ([self.captureSignals objectForKey:connection] == signal) {
+        found = connection;
+        break;
+      }
+    }
+
+    if (found != nil) {
+      videoOutput = [[[self.videoOutputs objectForKey:found] retain] autorelease];
+      [self.captureCallbacks removeObjectForKey:found];
+      [self.videoOutputs removeObjectForKey:found];
+      [self.captureSignals removeObjectForKey:found];
+    }
+  }
+
+  if (videoOutput == nil) {
+    // The callback already claimed this connection and is finishing: its last line signals
+    // the semaphore. Wait for that, so the caller does not free self while the callback uses it.
+    // The wait is unbounded on purpose: it only ends after a callback that is already finishing.
+    dispatch_semaphore_wait(signal, DISPATCH_TIME_FOREVER);
+    return;
+  }
+
+  // Wait for a callback that is running right now, so none runs after this returns.
+  dispatch_queue_t queue = [videoOutput.sampleBufferCallbackQueue retain];
+  [videoOutput setSampleBufferDelegate:nil queue:NULL];
+  [self.session stopRunning];
+  [self.session removeOutput:videoOutput];
+  if (queue != nil) {
+    dispatch_sync(queue, ^{
+    });
+    [queue release];
+  }
+}
+
 - (void)captureOutput:(AVCaptureOutput *)captureOutput
   didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
          fromConnection:(AVCaptureConnection *)connection {
-  FrameCallbackBlock callback = [self.captureCallbacks objectForKey:connection];
-
-  if (callback != nil) {
-    if (!callback(sampleBuffer)) {
-      @synchronized(self) {
-        [self.session stopRunning];
-        [self.captureCallbacks removeObjectForKey:connection];
-        [self.session removeOutput:[self.videoOutputs objectForKey:connection]];
-        [self.videoOutputs removeObjectForKey:connection];
-        dispatch_semaphore_signal([self.captureSignals objectForKey:connection]);
-        [self.captureSignals removeObjectForKey:connection];
-        [self.session startRunning];
-      }
-    }
+  FrameCallbackBlock callback = nil;
+  @synchronized(self) {
+    callback = [[[self.captureCallbacks objectForKey:connection] retain] autorelease];
   }
+
+  // Run the callback without the lock: cancelCapture: waits for this callback while holding nothing.
+  if (callback == nil || callback(sampleBuffer)) {
+    return;
+  }
+
+  // The callback asked to stop. Claim the connection, unless cancelCapture: already took it.
+  AVCaptureVideoDataOutput *videoOutput = nil;
+  dispatch_semaphore_t signal = nil;
+  @synchronized(self) {
+    videoOutput = [[[self.videoOutputs objectForKey:connection] retain] autorelease];
+    signal = [[[self.captureSignals objectForKey:connection] retain] autorelease];
+    if (videoOutput == nil || signal == nil) {
+      return;
+    }
+
+    [self.captureCallbacks removeObjectForKey:connection];
+    [self.videoOutputs removeObjectForKey:connection];
+    [self.captureSignals removeObjectForKey:connection];
+  }
+
+  [self.session stopRunning];
+  [self.session removeOutput:videoOutput];
+  [self.session startRunning];
+
+  // This must be the last line. Once the signal is sent, the thread waiting in capture: may
+  // free this object, so self must not be touched after it.
+  dispatch_semaphore_signal(signal);
 }
 
 @end

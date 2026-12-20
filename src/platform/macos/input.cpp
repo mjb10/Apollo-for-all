@@ -33,7 +33,7 @@ namespace platf {
   struct macos_input_t {
   public:
     CGDirectDisplayID display {};  // display that receives input now
-    CGDirectDisplayID configured_display {};  // display chosen at startup (the configured one, or the main one)
+    CGDirectDisplayID configured_display {};  // display chosen in the configuration, or 0 if there is none
     CGFloat displayScaling {};
     CGEventSourceRef source {};
 
@@ -344,12 +344,27 @@ const KeyCodeMap kKeyCodesMap[] = {
   }
 
   /**
-   * @brief Points input to the virtual display while it is streamed, and back to the configured display otherwise.
+   * @brief Display that receives input now. Follows the same order as the capture: the virtual display,
+   *        the configured one if it is connected, and the main one otherwise.
+   */
+  static CGDirectDisplayID target_display(CGDirectDisplayID configured) {
+    const auto active = vdisplay::active_display();
+    if (active != 0) {
+      return static_cast<CGDirectDisplayID>(active);
+    }
+    // For an ID that does not exist macOS may return -1, so compare with 1.
+    if (configured != 0 && static_cast<int>(CGDisplayIsActive(configured)) == 1) {
+      return configured;
+    }
+    return CGMainDisplayID();
+  }
+
+  /**
+   * @brief Points input to the display that is being streamed, re-evaluated on every call.
    * @note Called on every mouse event, so it must stay cheap: nothing is done unless the target changed.
    */
   static void update_display(macos_input_t *input) {
-    const auto active = vdisplay::active_display();
-    const CGDirectDisplayID target = active != 0 ? static_cast<CGDirectDisplayID>(active) : input->configured_display;
+    const CGDirectDisplayID target = target_display(input->configured_display);
     if (target == input->display) {
       return;
     }
@@ -563,28 +578,9 @@ const KeyCodeMap kKeyCodesMap[] = {
 
     const auto macos_input = static_cast<macos_input_t *>(result.get());
 
-    // Default to main display
-    macos_input->display = CGMainDisplayID();
-
-    auto output_name = display_device::map_output_name(config::video.output_name);
-    // If output_name is set, try to find the display with that display id
-    if (!output_name.empty()) {
-      constexpr uint32_t max_display = 32;
-      uint32_t display_count;
-      CGDirectDisplayID displays[max_display];
-      if (CGGetActiveDisplayList(max_display, displays, &display_count) != kCGErrorSuccess) {
-        BOOST_LOG(error) << "Unable to get active display list , error: "sv << std::endl;
-      } else {
-        for (int i = 0; i < display_count; i++) {
-          CGDirectDisplayID display_id = displays[i];
-          if (display_id == std::atoi(output_name.c_str())) {
-            macos_input->display = display_id;
-          }
-        }
-      }
-    }
-
-    macos_input->configured_display = macos_input->display;
+    // The configured display is kept even if it is not connected now, because it may come back
+    macos_input->configured_display = static_cast<CGDirectDisplayID>(std::atoi(display_device::map_output_name(config::video.output_name).c_str()));
+    macos_input->display = target_display(macos_input->configured_display);
 
     // Input coordinates are based on the virtual resolution not the physical, so we need the scaling factor
     macos_input->displayScaling = display_scaling(macos_input->display);

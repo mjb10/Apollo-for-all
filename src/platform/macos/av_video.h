@@ -22,6 +22,8 @@ struct CaptureSession {
 @property (nonatomic, assign) OSType pixelFormat;
 @property (nonatomic, assign) int frameWidth;
 @property (nonatomic, assign) int frameHeight;
+// True if the capture session reported a runtime error since the last call to capture:.
+@property (atomic, assign) BOOL failed;
 
 typedef bool (^FrameCallbackBlock)(CMSampleBufferRef);
 
@@ -37,5 +39,8 @@ typedef bool (^FrameCallbackBlock)(CMSampleBufferRef);
 
 - (void)setFrameWidth:(int)frameWidth frameHeight:(int)frameHeight;
 - (dispatch_semaphore_t)capture:(FrameCallbackBlock)frameCallback;
+// Stops a capture that will not finish by itself. When it returns, its callback is not running and will not run again.
+// Must not be called from the callback.
+- (void)cancelCapture:(dispatch_semaphore_t)signal;
 
 @end

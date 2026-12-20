@@ -119,9 +119,6 @@ namespace proc {
 #ifdef __linux__
     std::optional<platf::vdisplay::session_t> linux_vdisplay;  ///< Virtual display created for the current stream
 #endif
-#ifdef __APPLE__
-    std::optional<platf::vdisplay::session_t> macos_vdisplay;  ///< Virtual display created for the current stream
-#endif
     bool allow_client_commands = false;
 
     proc_t(

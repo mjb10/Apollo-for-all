@@ -32,6 +32,7 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/platform/macos/av_audio.h"
+#include "src/platform/macos/power.h"
 
 using namespace std::literals;
 namespace fs = std::filesystem;
@@ -235,11 +236,12 @@ namespace platf {
   }
 
   void streaming_will_start() {
-    // Nothing to do
+    power::wake_display();
+    power::keep_display_on(true);
   }
 
   void streaming_will_stop() {
-    // Nothing to do
+    power::keep_display_on(false);
   }
 
   void restart_on_exit() {

@@ -33,6 +33,8 @@ list(APPEND SUNSHINE_EXTERNAL_LIBRARIES
         ${CORE_MEDIA_LIBRARY}
         ${CORE_VIDEO_LIBRARY}
         ${FOUNDATION_LIBRARY}
+        ${IOKIT_LIBRARY}
+        ${OPENGL_LIBRARY}
         ${VIDEO_TOOLBOX_LIBRARY})
 
 set(APPLE_PLIST_FILE "${SUNSHINE_SOURCE_ASSETS_DIR}/macos/assets/Info.plist")
@@ -51,6 +53,10 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/misc.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/nv12_zero_device.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/nv12_zero_device.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/power.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/power.mm"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/ui_events.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/ui_events.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/publish.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/virtual_display/virtual_display.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/virtual_display/virtual_display.mm"

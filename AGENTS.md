@@ -226,6 +226,8 @@ Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_cli
 - Regla de decisión en `detail::wants_virtual`: con la tapa abierta nunca se crea la pantalla virtual. Con la tapa cerrada, solo si no hay otro monitor. En una Mac sin tapa, solo si no hay ningún monitor.
 - La decide un hilo propio, no el stream. Así el escritorio real vuelve aunque el stream se trabe.
 - `active_display()` se publica recién cuando la pantalla se puede capturar. macOS tarda entre 12 y 28 ms después de crearla o reordenarla. Si la captura empieza antes, falla con `CGLChoosePixelFormat() returned NULL`.
+- macOS actualiza la lista de pantallas de un proceso solo si su hilo principal atiende eventos de AppKit. Si no, la segunda pantalla virtual no aparece en `CGGetOnlineDisplayList`, aunque otros procesos la vean. Por eso `mainThreadLoop` llama siempre a `platf::ui::process_events()`, y un programa de prueba tiene que hacer lo mismo.
+- El orden al quitarla importa: primero se quita la pantalla y después se suelta el pedido de no dormir.
 - `src/platform/macos/power.{h,mm}` maneja la tapa y el sueño, y el proceso guardián (`--lid-guardian`) restaura el sueño normal si Apollo se cae.
 - El pedido al kernel de no dormir no se refleja en `AppleClamshellCausesSleep`. Por eso solo se comprueba cerrando la tapa.
 - `package` reescribe en las dylibs la ruta del entorno de build (`relocate_dylibs`).

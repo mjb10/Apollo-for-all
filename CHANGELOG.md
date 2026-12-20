@@ -40,3 +40,5 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - macOS: la lista de pantallas ya no tira abajo el proceso si aparece una pantalla que todavía no tiene nombre.
 - macOS: si macOS no entregaba imágenes, la captura esperaba para siempre y Apollo quedaba trabado. Ahora reintenta y, si no hay caso, da un error.
 - macOS: Apollo ya no pide el permiso para leer el Escritorio, porque no busca archivos en la carpeta de compilación.
+- macOS: la segunda pantalla virtual de una misma ejecución podía no aparecer si el ícono de la barra de menú estaba desactivado. Apollo ahora atiende siempre los eventos de macOS.
+- macOS: el mouse seguía apuntando a la pantalla del arranque aunque ya no estuviera conectada. Ahora sigue a la que se transmite.

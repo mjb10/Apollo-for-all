@@ -143,14 +143,63 @@ TEST(VirtualDisplayTest, CreateRejectsZeroValues) {
 }
 
 /**
- * @brief Without a virtual display, nothing is active and the primary/remove calls do nothing.
+ * @brief Without a virtual display, nothing is active and the follow-related calls do nothing.
  */
 TEST(VirtualDisplayTest, NoDisplayMeansNoOp) {
   EXPECT_EQ(platf::vdisplay::active_display(), 0u);
-  platf::vdisplay::set_primary(true);
-  platf::vdisplay::set_primary(false);
+  platf::vdisplay::unfollow();
+  platf::vdisplay::refresh();
+  platf::vdisplay::set_client_connected(true);
+  platf::vdisplay::set_client_connected(false);
   platf::vdisplay::remove(session_t {});
   EXPECT_EQ(platf::vdisplay::active_display(), 0u);
+}
+
+/**
+ * @brief follow with a zero value creates nothing and does not start following.
+ */
+TEST(VirtualDisplayTest, FollowRejectsZeroValues) {
+  platf::vdisplay::follow(request_t {"uid", "name", 0, 1080, 60000});
+  EXPECT_EQ(platf::vdisplay::active_display(), 0u);
+  platf::vdisplay::unfollow();
+  EXPECT_EQ(platf::vdisplay::active_display(), 0u);
+}
+
+/**
+ * @brief The real display counts unless the built-in panel is the only one and the lid is closed.
+ */
+TEST(VirtualDisplayTest, HasRealDisplay) {
+  using platf::power::lid_e;
+  using detail::display_info_t;
+  const std::vector<display_info_t> builtin {{1, true}};
+  const std::vector<display_info_t> external {{2, false}};
+  EXPECT_TRUE(detail::has_real_display(builtin, lid_e::open));
+  EXPECT_FALSE(detail::has_real_display(builtin, lid_e::closed));
+  EXPECT_TRUE(detail::has_real_display(external, lid_e::closed));
+  EXPECT_FALSE(detail::has_real_display({}, lid_e::none));
+  EXPECT_TRUE(detail::has_real_display(external, lid_e::none));
+  EXPECT_TRUE(detail::has_real_display(builtin, lid_e::none));
+}
+
+/**
+ * @brief The virtual display is wanted only with the lid closed or absent, the app in use and no real display.
+ */
+TEST(VirtualDisplayTest, WantsVirtual) {
+  using platf::power::lid_e;
+  EXPECT_TRUE(detail::wants_virtual(true, lid_e::closed, false));
+  EXPECT_TRUE(detail::wants_virtual(true, lid_e::none, false));
+  EXPECT_FALSE(detail::wants_virtual(false, lid_e::closed, false));
+  EXPECT_FALSE(detail::wants_virtual(false, lid_e::none, false));
+  EXPECT_FALSE(detail::wants_virtual(true, lid_e::closed, true));
+  EXPECT_FALSE(detail::wants_virtual(true, lid_e::none, true));
+  EXPECT_FALSE(detail::wants_virtual(false, lid_e::closed, true));
+
+  // With the lid open, never, whatever the rest is.
+  for (const bool in_use : {false, true}) {
+    for (const bool real : {false, true}) {
+      EXPECT_FALSE(detail::wants_virtual(in_use, lid_e::open, real));
+    }
+  }
 }
 
 /**

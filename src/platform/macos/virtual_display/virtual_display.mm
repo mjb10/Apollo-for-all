@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -24,6 +25,8 @@
 
 // local includes
 #include "src/logging.h"
+#include "src/platform/macos/power.h"
+#include "src/platform/macos/ui_events.h"
 #include "src/platform/macos/virtual_display/virtual_display.h"
 
 // platform includes
@@ -32,6 +35,10 @@
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 #import <sys/sysctl.h>
+
+// OpenGL is deprecated on macOS, but it is the only way to know whether the display can be captured yet.
+#define GL_SILENCE_DEPRECATION
+#import <OpenGL/OpenGL.h>
 
 // Private CoreGraphics interfaces. They are only declared here; the classes are obtained with NSClassFromString.
 @interface CGVirtualDisplayMode: NSObject
@@ -66,7 +73,12 @@ namespace platf::vdisplay {
     constexpr std::uint32_t apollo_vendor_id = 0x060F;  ///< "APO" in EDID.
     constexpr std::uint32_t apollo_product_id = 0x0001;
     constexpr std::uint32_t max_displays = 64;
+    constexpr auto follow_interval = 250ms;  ///< How often the lid and the displays are checked while an app is followed.
+    constexpr auto lid_grace = 5min;  ///< Keeps the virtual display this long after the last client with the lid closed, so a client can come back before the Mac sleeps.
+    constexpr auto awake_interval = 5s;  ///< How often the sleep block is renewed while the virtual display is in use.
+    constexpr auto create_retry = 10s;  ///< Wait before trying again after the creation failed.
 
+    std::mutex follow_mutex;  ///< Serializes follow and unfollow. Always taken before state_mutex; the follower thread never takes it.
     std::mutex state_mutex;  ///< Protects everything below except active_id.
     CGVirtualDisplay *current_display = nil;  ///< Retained. Nil when there is no virtual display.
     CGVirtualDisplayDescriptor *current_descriptor = nil;  ///< Retained. Kept alive while the display exists.
@@ -79,9 +91,10 @@ namespace platf::vdisplay {
     std::filesystem::path verified_file;  ///< File given to the last call to check; empty if check was never called. Removed when creating a display fails, so the next start tests again. Protected by state_mutex.
 
     /**
-     * @brief Let CoreGraphics process pending events. Harmless on threads without a run loop.
+     * @brief Let AppKit and CoreGraphics process pending events. Harmless on threads without a run loop.
      */
     void pump_run_loop() {
+      platf::ui::process_events();  // Only acts on the main thread, where the startup check runs.
       CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true);
     }
 
@@ -140,6 +153,27 @@ namespace platf::vdisplay {
       CGDisplayModeRelease(mode);
       return true;
     }
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    /**
+     * @brief Whether macOS can capture the display: OpenGL gives it at least one pixel format.
+     */
+    bool is_capturable(std::uint32_t id) {
+      const CGOpenGLDisplayMask mask = CGDisplayIDToOpenGLDisplayMask(id);
+      if (mask == 0) {
+        return false;
+      }
+      const CGLPixelFormatAttribute attributes[] = {kCGLPFADisplayMask, (CGLPixelFormatAttribute) mask, (CGLPixelFormatAttribute) 0};
+      CGLPixelFormatObj format = nullptr;
+      GLint count = 0;
+      if (CGLChoosePixelFormat(attributes, &format, &count) != kCGLNoError || !format) {
+        return false;
+      }
+      CGLReleasePixelFormat(format);
+      return count > 0;
+    }
+#pragma clang diagnostic pop
 
     bool mode_matches(std::uint32_t id, std::uint32_t width, std::uint32_t height) {
       CGDisplayModeRef mode = CGDisplayCopyDisplayMode(id);
@@ -508,12 +542,23 @@ namespace platf::vdisplay {
       current_id = id;
       previous_primary = previous_main == id ? 0 : previous_main;
       current_is_primary = false;
-      if (make_primary) {
-        active_id.store(id);
-      }
 
       if (make_primary && !set_primary_locked(true)) {
         BOOST_LOG(warning) << "Virtual display " << id << " could not be made primary; continuing without it";
+      }
+
+      // The capture switches to this display as soon as active_id changes, and macOS needs a moment before it can open it.
+      if (make_primary) {
+        if (!wait_for(2000ms, [id]() { return is_capturable(id); })) {
+          BOOST_LOG(warning) << "Virtual display " << id << " is not ready for capture yet; continuing";
+        }
+        if (!is_online(id)) {
+          BOOST_LOG(warning) << "Virtual display " << id << " was removed by macOS while it was being prepared";
+          destroy_locked();
+          current_status.store(status_e::failed);
+          return std::nullopt;
+        }
+        active_id.store(id);
       }
 
       std::size_t pixel_width = 0;
@@ -549,6 +594,162 @@ namespace platf::vdisplay {
       }
       return session;
     }
+
+    /**
+     * @brief State of the lid follower. Created once and never destroyed, so its thread never outlives it.
+     *        Protected by state_mutex.
+     */
+    struct follower_t {
+      bool running = false;  ///< Whether an app is being followed.
+      request_t request {};  ///< The app's request, used whenever the virtual display is created.
+      bool client = false;  ///< Whether a client is connected to the followed app.
+      std::chrono::steady_clock::time_point grace_until {};  ///< Until then the app counts as in use, even without a client.
+      std::chrono::steady_clock::time_point next_attempt {};  ///< Earliest time to try creating the display again.
+      std::chrono::steady_clock::time_point next_awake {};  ///< Next time the sleep block is renewed.
+      std::uint32_t round = 0;  ///< Changes on each follow and unfollow, so an old thread knows it must stop.
+      std::condition_variable wake;  ///< Wakes the thread on unfollow.
+      std::thread thread;  ///< Runs run_follower while following.
+    };
+
+    follower_t &follower() {
+      static auto &instance = *new follower_t;
+      return instance;
+    }
+
+    /**
+     * @brief Decide whether the virtual display must exist now, and create or remove it. Caller holds state_mutex.
+     */
+    void evaluate_locked() {
+      auto &f = follower();
+      if (!f.running) {
+        return;
+      }
+
+      const auto now = std::chrono::steady_clock::now();
+      const power::lid_e lid = power::lid();
+      if (lid == power::lid_e::open) {
+        f.grace_until = {};
+      }
+      const bool in_use = f.client || now < f.grace_until;
+
+      std::vector<detail::display_info_t> displays;
+      for (const auto id : online_displays()) {
+        if (id != current_id) {
+          displays.push_back({id, CGDisplayIsBuiltin(id) != 0});
+        }
+      }
+      const bool real = detail::has_real_display(displays, lid);
+
+      // Must be set BEFORE the lid closes, so it runs even with the lid open. The grace only exists with the lid closed or absent.
+      if (in_use) {
+        if (now >= f.next_awake) {
+          power::prevent_lid_sleep(true);
+          f.next_awake = now + awake_interval;
+        }
+      }
+
+      const bool want = detail::wants_virtual(in_use, lid, real);
+      if (want && current_id == 0 && now >= f.next_attempt) {
+        BOOST_LOG(info) << "No real display to stream: using a virtual one";
+        if (!create_checked(f.request, true)) {
+          f.next_attempt = now + create_retry;
+        }
+      } else if (!want && current_id != 0) {
+        if (lid == power::lid_e::open) {
+          BOOST_LOG(info) << "The lid is open: streaming the real display again";
+        } else if (in_use) {
+          BOOST_LOG(info) << "The real display is back: streaming it again";
+        } else {
+          BOOST_LOG(info) << "No client is connected: removing the virtual display";
+        }
+        if (real || lid == power::lid_e::open) {
+          // Give macOS time to make the real display active before the virtual one disappears.
+          const std::uint32_t id = current_id;
+          wait_for(3000ms, [id]() {
+            for (const auto other : active_displays()) {
+              if (other != id && is_ready(other)) {
+                return true;
+              }
+            }
+            return false;
+          });
+        }
+        destroy_locked();
+      }
+
+      // macOS may have removed the display by itself. Forget it, so the next pass can create it again.
+      if (current_id != 0 && !is_online(current_id)) {
+        destroy_locked();
+      }
+
+      // Last, after the display is gone: releasing it first would let the Mac sleep with the display still on.
+      if (!in_use) {
+        power::prevent_lid_sleep(false);
+      }
+    }
+
+    /**
+     * @brief Body of the follower thread: re-evaluates every follow_interval until it is told to stop.
+     */
+    void run_follower(std::uint32_t my_round) {
+      auto &f = follower();
+      while (true) {
+        @autoreleasepool {
+          @try {
+            try {
+              std::unique_lock<std::mutex> lock(state_mutex);
+              if (!f.running || f.round != my_round) {
+                return;
+              }
+              evaluate_locked();
+              f.wake.wait_for(lock, follow_interval);
+            } catch (const std::exception &error) {
+              BOOST_LOG(warning) << "Virtual display: error while following the lid: " << error.what();
+              std::this_thread::sleep_for(follow_interval);  // Without state_mutex: a repeated error must not spin.
+            }
+          } @catch (NSException *exception) {
+            const char *reason = exception.reason ? exception.reason.UTF8String : "unknown";
+            BOOST_LOG(warning) << "Virtual display: exception while following the lid: " << reason;
+            std::this_thread::sleep_for(follow_interval);
+          }
+        }
+      }
+    }
+
+    /**
+     * @brief Stop following and remove the virtual display. Caller holds follow_mutex, never state_mutex.
+     */
+    void stop_following() {
+      auto &f = follower();
+      std::thread worker;
+      {
+        std::lock_guard<std::mutex> lock(state_mutex);
+        if (f.thread.joinable()) {
+          f.running = false;
+          ++f.round;
+          f.wake.notify_all();
+          worker = std::move(f.thread);  // Only one caller can join it.
+        }
+      }
+
+      // Joined without state_mutex, because the thread takes it.
+      if (worker.joinable()) {
+        if (worker.get_id() == std::this_thread::get_id()) {
+          worker.detach();
+        } else {
+          worker.join();
+        }
+      }
+
+      std::lock_guard<std::mutex> lock(state_mutex);
+      f.running = false;
+      if (current_id != 0) {
+        BOOST_LOG(info) << "Removing virtual display " << current_id;
+      }
+      // Remove the display first, then release the sleep block: otherwise the Mac may sleep with the display still on.
+      destroy_locked();
+      power::prevent_lid_sleep(false);
+    }
   }  // namespace
 
   std::optional<session_t> create(const request_t &request) {
@@ -574,13 +775,71 @@ namespace platf::vdisplay {
     }
   }
 
-  void set_primary(bool primary) {
+  void follow(const request_t &request) {
     @autoreleasepool {
-      std::lock_guard<std::mutex> lock(state_mutex);
-      if (current_id == 0) {
+      if (request.width == 0 || request.height == 0 || request.refresh_millihz == 0) {
+        BOOST_LOG(warning) << "Virtual display: invalid request " << request.width << "x" << request.height << " at " << request.refresh_millihz << " mHz";
         return;
       }
-      set_primary_locked(primary);
+
+      std::lock_guard<std::mutex> follow_lock(follow_mutex);
+      stop_following();
+
+      auto &f = follower();
+      std::lock_guard<std::mutex> lock(state_mutex);
+      const auto now = std::chrono::steady_clock::now();
+      f.request = request;
+      f.client = false;
+      ++f.round;
+      f.next_attempt = {};
+      f.next_awake = {};
+      f.grace_until = power::lid() == power::lid_e::open ? std::chrono::steady_clock::time_point {} : now + lid_grace;
+      f.running = true;
+
+      // Create the display now, so it already exists when the capture opens.
+      evaluate_locked();
+      if (current_id != 0) {
+        BOOST_LOG(info) << "Streaming the virtual display " << current_id;
+      } else {
+        BOOST_LOG(info) << "Streaming the real display";
+      }
+      f.thread = std::thread(run_follower, f.round);
+    }
+  }
+
+  void unfollow() {
+    @autoreleasepool {
+      std::lock_guard<std::mutex> follow_lock(follow_mutex);
+      stop_following();
+    }
+  }
+
+  void set_client_connected(bool connected) {
+    @autoreleasepool {
+      auto &f = follower();
+      std::lock_guard<std::mutex> lock(state_mutex);
+      if (!f.running) {
+        return;
+      }
+      if (f.client && !connected && power::lid() != power::lid_e::open) {
+        f.grace_until = std::chrono::steady_clock::now() + lid_grace;
+      }
+      f.client = connected;
+      evaluate_locked();
+    }
+  }
+
+  void refresh() {
+    @autoreleasepool {
+      auto &f = follower();
+      std::lock_guard<std::mutex> lock(state_mutex);
+      if (!f.running) {
+        return;
+      }
+      if (!f.client && power::lid() != power::lid_e::open) {
+        f.grace_until = std::chrono::steady_clock::now() + lid_grace;
+      }
+      evaluate_locked();
     }
   }
 
@@ -689,6 +948,16 @@ namespace platf::vdisplay {
         return {};
       }
       return std::string(build);
+    }
+
+    bool has_real_display(const std::vector<display_info_t> &displays, power::lid_e lid) {
+      return std::any_of(displays.begin(), displays.end(), [lid](const display_info_t &display) {
+        return !(lid == power::lid_e::closed && display.builtin);
+      });
+    }
+
+    bool wants_virtual(bool in_use, power::lid_e lid, bool real_display) {
+      return in_use && lid != power::lid_e::open && !real_display;
     }
 
     std::vector<placement_t> arrange(const std::vector<placement_t> &displays, std::uint32_t primary) {

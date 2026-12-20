@@ -27,6 +27,8 @@
   #include "platform/linux/virtual_display/virtual_display.h"
 #endif
 #ifdef __APPLE__
+  #include "platform/macos/power.h"
+  #include "platform/macos/ui_events.h"
   #include "platform/macos/virtual_display/virtual_display.h"
 #endif
 
@@ -116,6 +118,10 @@ void mainThreadLoop(const std::shared_ptr<safe::event_t<bool>> &shutdown_event) 
 #ifndef _WIN32
   run_loop = tray_is_enabled;  // On Windows, tray runs in separate thread, so no main loop needed for tray
 #endif
+#ifdef __APPLE__
+  // macOS only refreshes the displays this process sees while the main thread handles events
+  run_loop = true;
+#endif
 
   if (!run_loop) {
     BOOST_LOG(info) << "No main thread features enabled, skipping event loop"sv;
@@ -137,12 +143,21 @@ void mainThreadLoop(const std::shared_ptr<safe::event_t<bool>> &shutdown_event) 
       system_tray::process_tray_events();
     }
 
+#ifdef __APPLE__
+    platf::ui::process_events();
+#endif
     // Sleep to avoid busy waiting
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
 }
 
 int main(int argc, char *argv[]) {
+#ifdef __APPLE__
+  // This copy of Apollo only restores the lid behavior after the main one exits
+  if (const int pid = platf::power::detail::guardian_pid(argc, argv)) {
+    return platf::power::guardian(pid);
+  }
+#endif
   lifetime::argv = argv;
 
   task_pool_util::TaskPool::task_id_t force_shutdown = nullptr;
@@ -358,6 +373,8 @@ int main(int argc, char *argv[]) {
   }
 #endif
 #ifdef __APPLE__
+  // A previous Apollo that crashed may have left the Mac awake with the lid closed
+  platf::power::reset();
   // A macOS update can break the private API behind the virtual display: find out now, not when a client connects
   if (config::video.macos_virtual_display) {
     platf::vdisplay::check(platf::appdata() / "macos_vdisplay_check");

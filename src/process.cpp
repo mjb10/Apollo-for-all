@@ -413,15 +413,8 @@ namespace proc {
         static_cast<std::uint32_t>(target_fps),
       };
 
-      macos_vdisplay = platf::vdisplay::create(request);
-      if (macos_vdisplay) {
-        this->virtual_display = true;
-        this->display_name = macos_vdisplay->output_name;
-        config::video.output_name = macos_vdisplay->output_name;
-        BOOST_LOG(info) << "Streaming the virtual display ["sv << macos_vdisplay->output_name << ']';
-      } else {
-        BOOST_LOG(warning) << "Virtual display not available, streaming the configured display"sv;
-      }
+      // The capture picks the display, so the one configured by the user is kept.
+      platf::vdisplay::follow(request);
     }
   #endif
 
@@ -685,9 +678,7 @@ namespace proc {
   void proc_t::resume() {
     BOOST_LOG(info) << "Session resuming for app [" << _app_name << "].";
   #ifdef __APPLE__
-    if (macos_vdisplay) {
-      platf::vdisplay::set_primary(true);
-    }
+    platf::vdisplay::set_client_connected(true);
   #endif
 
     if (!_app.state_cmds.empty()) {
@@ -745,10 +736,7 @@ namespace proc {
 
     BOOST_LOG(info) << "Session pausing for app [" << _app_name << "].";
   #ifdef __APPLE__
-    if (macos_vdisplay) {
-      // Without connected clients, the real display becomes primary again for whoever is in front of the Mac.
-      platf::vdisplay::set_primary(false);
-    }
+    platf::vdisplay::set_client_connected(false);
   #endif
 
     if (!_app.state_cmds.empty()) {
@@ -875,10 +863,7 @@ namespace proc {
     }
   #endif
   #ifdef __APPLE__
-    if (macos_vdisplay) {
-      platf::vdisplay::remove(*macos_vdisplay);
-      macos_vdisplay.reset();
-    }
+    platf::vdisplay::unfollow();
   #endif
 
     if (proc::proc.get_last_run_app_name().length() > 0 && has_run) {

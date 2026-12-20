@@ -17,6 +17,9 @@
 #include <string_view>
 #include <vector>
 
+// local includes
+#include "src/platform/macos/power.h"
+
 namespace platf::vdisplay {
 
   /**
@@ -78,10 +81,25 @@ namespace platf::vdisplay {
   void remove(const session_t &session);
 
   /**
-   * @brief Make the virtual display primary, or give the role back to the display that had it.
-   *        Does nothing if there is no virtual display.
+   * @brief Start following the lid for an app that is being streamed: creates the virtual display now if it is needed,
+   *        and from then on creates or removes it when the lid or the monitors change. Replaces a previous call.
    */
-  void set_primary(bool primary);
+  void follow(const request_t &request);
+
+  /**
+   * @brief Stop following and remove the virtual display, if any. Does nothing if follow was not called.
+   */
+  void unfollow();
+
+  /**
+   * @brief Tell whether at least one client is connected to the app being followed.
+   */
+  void set_client_connected(bool connected);
+
+  /**
+   * @brief Decide again right now. Called before a capture is opened. Does nothing if follow was not called.
+   */
+  void refresh();
 
   /**
    * @brief ID of the virtual display being streamed, or 0 if there is none. Lock-free.
@@ -131,6 +149,25 @@ namespace platf::vdisplay {
      * @return The version, or an empty string if it cannot be read.
      */
     std::string os_build();
+
+    /**
+     * @brief A display that is online, as seen by the lid logic.
+     */
+    struct display_info_t {
+      std::uint32_t display_id;  ///< CGDirectDisplayID.
+      bool builtin;  ///< The panel of the Mac itself.
+    };
+
+    /**
+     * @brief Whether there is a real display somebody can look at. `displays` are the online ones without Apollo's own.
+     *        The built-in panel does not count while the lid is closed.
+     */
+    bool has_real_display(const std::vector<display_info_t> &displays, power::lid_e lid);
+
+    /**
+     * @brief Whether the virtual display must exist: never with the lid open, and only if the app is in use and there is no real display.
+     */
+    bool wants_virtual(bool in_use, power::lid_e lid, bool real_display);
   }  // namespace detail
 
 }  // namespace platf::vdisplay
