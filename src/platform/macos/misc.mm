@@ -32,6 +32,7 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/platform/macos/av_audio.h"
+#include "src/platform/macos/permissions.h"
 #include "src/platform/macos/power.h"
 
 using namespace std::literals;
@@ -79,7 +80,14 @@ namespace platf {
         !CGPreflightScreenCaptureAccess()) {
       BOOST_LOG(error) << "No screen capture permission!"sv;
       BOOST_LOG(error) << "Please activate it in 'System Preferences' -> 'Privacy' -> 'Screen Recording'"sv;
+#ifndef SUNSHINE_TESTS
+      // A permission given to another signature never matches again: macOS has to forget it first
+      permissions::forget_stale(appdata() / "macos_permissions");
+#endif
       CGRequestScreenCaptureAccess();
+#ifndef SUNSHINE_TESTS
+      permissions::restart_when_granted();
+#endif
       return nullptr;
     }
 #pragma clang diagnostic pop
@@ -87,6 +95,11 @@ namespace platf {
     screen_capture_allowed = true;
 
 #ifndef SUNSHINE_TESTS
+    permissions::remember(appdata() / "macos_permissions");
+    if (config::input.keyboard || config::input.mouse) {
+      permissions::request_accessibility();
+    }
+
     // Ask for the system audio permission now. Otherwise macOS would ask on the first stream,
     // when maybe nobody is in front of the Mac.
     if (config::audio.stream && config::audio.sink.empty()) {

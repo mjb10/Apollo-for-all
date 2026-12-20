@@ -27,6 +27,7 @@
   #include "platform/linux/virtual_display/virtual_display.h"
 #endif
 #ifdef __APPLE__
+  #include "platform/macos/permissions.h"
   #include "platform/macos/power.h"
   #include "platform/macos/ui_events.h"
   #include "platform/macos/virtual_display/virtual_display.h"
@@ -156,6 +157,10 @@ int main(int argc, char *argv[]) {
   // This copy of Apollo only restores the lid behavior after the main one exits
   if (const int pid = platf::power::detail::guardian_pid(argc, argv)) {
     return platf::power::guardian(pid);
+  }
+  // This copy of Apollo only tells the main one whether macOS already allows screen capture
+  if (platf::permissions::detail::is_check(argc, argv)) {
+    return platf::permissions::check();
   }
 #endif
   lifetime::argv = argv;
