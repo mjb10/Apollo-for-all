@@ -163,10 +163,15 @@ PY
   done
 }
 
-# Writes Contents/Info.plist; the version comes from the CMake cache.
+# Writes Contents/Info.plist; the version comes from BUILD_VERSION, or from the CMake cache if it is empty.
 write_info_plist() {
   local version min_os
-  version="$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "$BUILD/CMakeCache.txt")"
+  # cmake/prep/build_version.cmake takes BUILD_VERSION too, but does not store it in the cache.
+  if [ -n "${BUILD_VERSION:-}" ]; then
+    version="${BUILD_VERSION#v}"
+  else
+    version="$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "$BUILD/CMakeCache.txt")"
+  fi
   [ -n "$version" ] || version="0.0.0"
   # The binary targets the macOS version it was built for: declare the same minimum.
   min_os="$(sed -n 's/^CMAKE_OSX_DEPLOYMENT_TARGET:STRING=//p' "$BUILD/CMakeCache.txt")"
