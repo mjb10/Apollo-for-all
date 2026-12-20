@@ -198,7 +198,7 @@ Captura de pantalla en macOS:
 - Conversión: si el cuadro no es 10 bits 4:2:0 con primarios BT.2020, transferencia PQ y matriz BT.2020, `hdr::converter_t` lo convierte en la GPU con `VTPixelTransferSession`. Si la conversión falla, se manda el cuadro original. El registro muestra una vez qué formato entrega macOS ("HDR capture delivers ...").
 - Metadatos (`get_hdr_metadata`): primarios BT.2020 y blanco D65, como en Windows; brillo máximo 1000 nits, mínimo 0,005 nits y 1000 nits de pantalla completa. Los valores del contenido (MaxCLL y MaxFALL) van en 0.
 - FFmpeg (`hevc_videotoolbox`) no escribe en el video los metadatos de mastering display ni de content light level; el cliente los recibe igual por el canal de control.
-- Pantalla virtual: no tiene HDR, es SDR. `CGVirtualDisplayMode` tiene una propiedad sin documentar, `transferFunction`, que podría activarlo. Falta probarla con el programa `.cache/pruebas/vd-hdr/probe`.
+- Pantalla virtual: si el cliente pide HDR, se crea con `transferFunction` = 1 en `CGVirtualDisplayMode` (inicializador sin documentar `initWithWidth:height:refreshRate:transferFunction:`, `detail::transfer_function`). Con ese valor la pantalla tiene margen HDR (EDR 5,0, probado el 2026-12-20 en macOS 15.8.3). Con 0, 2, 3 o 4 queda en SDR (EDR 1,0). El espacio de color sigue siendo sRGB. Si macOS no tiene ese inicializador, se crea en SDR. Cada stream nuevo crea la pantalla de nuevo, con el HDR que pidió ese cliente. El registro dice `HDR yes` o `HDR no` en la línea de la pantalla creada. Falta probarla en un stream real.
 - Código: `src/platform/macos/hdr.{h,mm}`, la propiedad `hdr` de `SCCapture` y `is_hdr()`/`get_hdr_metadata()` en `display.mm`.
 - Tests: `HdrTest` (9), solo funciones que no dependen de la pantalla. No se probó en un stream real.
 
@@ -286,6 +286,7 @@ Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_cli
 - `disablesleep` solo se activa con un stream en uso y la tapa cerrada, y nunca con batería en 5% o menos. Como queda guardado en el sistema aunque se reinicie la Mac, antes se crea `~/.config/sunshine/macos_sleep_blocked`. La borran el fin del stream, abrir la tapa, el proceso guardián y el arranque siguiente de Apollo.
 - Nunca correr en pruebas automáticas el binario con `--lid-permission` (abre la ventana de contraseña) ni llamar a `block_sleep`.
 - `powerd` borra la marca del kernel al enchufar y al desenchufar el cargador, por eso se renueva en cada pasada (250 ms). Si la Mac queda despierta a medias (`power::fully_awake()` da false), una pantalla virtual creada en ese estado nunca da imagen: hay que despertar la Mac y crearla de nuevo.
+- HDR: `transferFunction` = 1 en el modo le da margen HDR (EDR 5,0, probado el 2026-12-20 en macOS 15.8.3). Es una propiedad sin documentar: puede cambiar con una actualización de macOS.
 
 ## Secretos
 
