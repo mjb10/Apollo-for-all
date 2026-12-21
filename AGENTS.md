@@ -2,6 +2,8 @@
 
 Guía para cualquier agente de IA que trabaje en este repositorio.
 
+Las preferencias de cada computadora (por ejemplo, el idioma de las respuestas) van en `CLAUDE.local.md`, en la raíz del repo. Ese archivo está en `.gitignore`: no se sube y no lleva datos personales.
+
 ## Qué es el proyecto
 
 **Apollo-for-all** es un fork de [ClassicOldSong/Apollo](https://github.com/ClassicOldSong/Apollo), que a su vez está basado en LizardByte Sunshine. Es un host de streaming de juegos autoalojado para los clientes Artemis y Moonlight.

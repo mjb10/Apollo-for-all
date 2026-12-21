@@ -61,3 +61,6 @@ venv/
 .ramas/
 .cache/
 bins/
+
+# Preferencias para agentes de cada computadora
+CLAUDE.local.md
