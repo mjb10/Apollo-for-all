@@ -5,12 +5,18 @@
 #ifdef __linux__
   #include "../../../tests_common.h"
 
+  #include <src/platform/child_wait.h>
   #include <src/platform/linux/virtual_display/kms_connector.h>
 
+  #include <atomic>
   #include <chrono>
   #include <cstdlib>
   #include <filesystem>
   #include <fstream>
+  #include <mutex>
+  #include <shared_mutex>
+  #include <string>
+  #include <sys/wait.h>
   #include <thread>
   #include <unistd.h>
 
@@ -246,5 +252,53 @@
     });
     EXPECT_TRUE(wait_for_status(c, true, 3s));
     writer.join();
+  }
+
+  TEST(VdisplayKms, RunHelperKeepsItsChildFromTheReaper) {
+    if (::geteuid() != 0) {
+      GTEST_SKIP() << "run_helper uses sudo when not root";
+    }
+
+    // A fake helper that takes a moment and exits with a known code
+    const fs::path dir = fs::temp_directory_path() / ("apollo-vdisplay-reaper-test-" + std::to_string(::getpid()));
+    fs::create_directories(dir);
+    const fs::path helper = dir / "helper";
+    {
+      std::ofstream out(helper);
+      out << "#!/bin/sh\nsleep 0.05\nexit 3\n";
+    }
+    fs::permissions(helper, fs::perms::owner_all);
+    const char *previous = std::getenv("APOLLO_VDISPLAY_HELPER");
+    const bool had_previous = previous != nullptr;
+    const std::string saved = had_previous ? previous : "";
+    ::setenv("APOLLO_VDISPLAY_HELPER", helper.c_str(), 1);
+
+    // The same loop as the reaper in proc::proc_t::running()
+    std::atomic<bool> stop {false};
+    std::thread reaper([&stop]() {
+      while (!stop) {
+        {
+          std::unique_lock<std::shared_mutex> lock(platf::child_wait_mutex(), std::try_to_lock);
+          if (lock.owns_lock()) {
+            while (waitpid(-1, nullptr, WNOHANG) > 0);
+          }
+        }
+        std::this_thread::sleep_for(1ms);
+      }
+    });
+
+    for (int i = 0; i < 20; ++i) {
+      EXPECT_EQ(run_helper({"check"}).exit_code, 3) << "attempt " << i;
+    }
+
+    stop = true;
+    reaper.join();
+    if (had_previous) {
+      ::setenv("APOLLO_VDISPLAY_HELPER", saved.c_str(), 1);
+    } else {
+      ::unsetenv("APOLLO_VDISPLAY_HELPER");
+    }
+    std::error_code ec;
+    fs::remove_all(dir, ec);
   }
 #endif

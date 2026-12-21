@@ -33,6 +33,7 @@
 #include "src/entry_handler.h"
 #include "src/globals.h"
 #include "src/logging.h"
+#include "src/platform/child_wait.h"
 #include "src/platform/common.h"
 #include "src/platform/macos/permissions.h"
 
@@ -261,6 +262,9 @@ namespace platf::permissions {
         argv.push_back(const_cast<char *>(arg.c_str()));
       }
       argv.push_back(nullptr);
+
+      // Until the child is collected below, keep the process reaper (proc::proc_t::running) from taking it
+      std::shared_lock<std::shared_mutex> child_wait(platf::child_wait_mutex());
 
       posix_spawnattr_t attr;
       if (posix_spawnattr_init(&attr) != 0) {
