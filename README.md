@@ -207,7 +207,9 @@ The app is signed with a self-signed certificate and is not notarized. If macOS 
 xattr -dr com.apple.quarantine /Applications/Apollo.app
 ```
 
-Apollo runs in the background, without a Dock icon. Open the web UI at https://localhost:47990. When Apollo opens, it asks for each permission it needs: **Screen Recording** and **Accessibility** (in System Settings > Privacy & Security). After you grant Screen Recording, Apollo restarts by itself, because macOS applies that permission only on the next launch. If the app's signature changes (for example, after a new build), Apollo removes the old permissions once and asks again.
+Apollo runs in the background, without a Dock icon. Open the web UI at https://localhost:47990. When Apollo opens, it asks for each permission it needs: **Screen Recording** and **Accessibility** (in System Settings > Privacy & Security). After you grant Screen Recording, Apollo restarts by itself, because macOS applies that permission only on the next launch. With each new version the signature changes: Apollo removes the old permissions once and asks again.
+
+Each new version has its own signature, so after an update macOS asks again for Screen Recording, Accessibility and System Audio Recording. The administrator password is not asked again.
 
 Apollo also asks once for your **administrator password**, to keep the Mac awake with the lid closed when the charger is unplugged. It is optional. macOS shows the password dialog, and Apollo never sees the password. If you accept, Apollo installs `/etc/sudoers.d/apollo-lid-<uid>`, a rule that lets your user run only `pmset -a disablesleep 1` and `pmset -a disablesleep 0` without a password (`<uid>` is your numeric user id, from `id -u`). If you cancel, Apollo does not ask again; to be asked again, delete `~/.config/sunshine/macos_lid_permission`. To undo the rule, run `sudo rm /etc/sudoers.d/apollo-lid-<uid>`.
 
