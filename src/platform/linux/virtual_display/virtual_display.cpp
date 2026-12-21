@@ -9,6 +9,7 @@
 #include "src/logging.h"
 #include "src/platform/linux/misc.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cerrno>
 #include <cstddef>
@@ -390,10 +391,11 @@ namespace platf::vdisplay {
         std::string reason;
         if (kms::detach(session.connector, reason)) {
           BOOST_LOG(info) << "Virtual display removed: "sv << session.connector.name;
+          remove_state(state);
         } else {
-          BOOST_LOG(warning) << "Virtual display: could not detach "sv << session.connector.name << ": "sv << reason;
+          // Keep the state line, so the next start of Apollo tries again (cleanup_stale)
+          BOOST_LOG(warning) << "Virtual display: could not detach "sv << session.connector.name << ": "sv << reason << "; Apollo tries again at its next start"sv;
         }
-        remove_state(state);
         break;
       }
       case backend_e::none:
@@ -404,6 +406,7 @@ namespace platf::vdisplay {
   void cleanup_stale() {
     const auto path = state_file_path();
     const auto lines = read_state();
+    std::vector<std::string> failed;
     for (const auto &line : lines) {
       std::istringstream in(line);
       std::string kind;
@@ -433,6 +436,7 @@ namespace platf::vdisplay {
           BOOST_LOG(info) << "Virtual display: cleaned up stale output "sv << first << '-' << second;
         } else {
           BOOST_LOG(warning) << "Virtual display: could not clean up stale output "sv << first << '-' << second << ": "sv << reason;
+          failed.push_back(line);
         }
       } else if (kind == "headless") {
         if (!compositor::valid_output_name(second)) {
@@ -455,12 +459,16 @@ namespace platf::vdisplay {
       }
     }
 
-    // Delete the state file only when it is ours; an untrusted one is left alone (read_state warned).
+    // Change the state file only when it is ours; an untrusted one is left alone (read_state warned).
     if (path.empty() || state_file_missing(path) || !state_file_trusted(path)) {
       return;
     }
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
+    // Keep only the outputs that could not be detached, so the next start tries again.
+    for (const auto &line : lines) {
+      if (std::find(failed.begin(), failed.end(), line) == failed.end()) {
+        remove_state(line);
+      }
+    }
   }
 
 }  // namespace platf::vdisplay

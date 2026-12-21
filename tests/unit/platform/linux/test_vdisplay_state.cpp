@@ -11,6 +11,7 @@
   #include <filesystem>
   #include <fstream>
   #include <optional>
+  #include <sstream>
   #include <string>
   #include <unistd.h>
 
@@ -45,17 +46,19 @@
     };
 
     /**
-     * @brief Saves XDG_RUNTIME_DIR and HOME and restores them on destruction.
+     * @brief Saves XDG_RUNTIME_DIR, HOME and APOLLO_VDISPLAY_HELPER and restores them on destruction.
      */
     class env_guard_t {
     public:
       env_guard_t():
           xdg_(saved("XDG_RUNTIME_DIR")),
-          home_(saved("HOME")) {}
+          home_(saved("HOME")),
+          helper_(saved("APOLLO_VDISPLAY_HELPER")) {}
 
       ~env_guard_t() {
         restore("XDG_RUNTIME_DIR", xdg_);
         restore("HOME", home_);
+        restore("APOLLO_VDISPLAY_HELPER", helper_);
       }
 
     private:
@@ -77,7 +80,31 @@
 
       std::optional<std::string> xdg_;
       std::optional<std::string> home_;
+      std::optional<std::string> helper_;
     };
+
+    /**
+     * @brief Points APOLLO_VDISPLAY_HELPER to a helper in dir that always fails, so every detach fails.
+     */
+    void use_failing_helper(const fs::path &dir) {
+      const fs::path helper = dir / "failing-helper";
+      {
+        std::ofstream out(helper);
+        out << "#!/bin/sh\nexit 1\n";
+      }
+      fs::permissions(helper, fs::perms::owner_all);
+      ::setenv("APOLLO_VDISPLAY_HELPER", helper.c_str(), 1);
+    }
+
+    /**
+     * @brief Whole content of a file, or "" if it cannot be read.
+     */
+    std::string read_file(const fs::path &path) {
+      std::ifstream in(path);
+      std::stringstream content;
+      content << in.rdbuf();
+      return content.str();
+    }
 
   }  // namespace
 
@@ -132,5 +159,50 @@
 
     EXPECT_TRUE(fs::exists(target)) << "the symlink target must not be deleted";
     EXPECT_TRUE(fs::is_symlink(state)) << "an untrusted state file is left alone";
+  }
+
+  TEST(VdisplayState, CleanupStaleKeepsOutputsThatFailToDetach) {
+    env_guard_t env;
+    temp_dir_t xdg(fs::perms::owner_all);
+    temp_dir_t home(fs::perms::owner_all);
+    ::setenv("XDG_RUNTIME_DIR", xdg.path().c_str(), 1);
+    ::setenv("HOME", home.path().c_str(), 1);
+    use_failing_helper(xdg.path());
+
+    const fs::path state = state_file_path();
+    {
+      std::ofstream out(state);
+      out << "kms card1 HDMI-A-1\nnot a valid line\n";
+    }
+
+    cleanup_stale();
+
+    EXPECT_EQ(read_file(state), "kms card1 HDMI-A-1\n") << "the output that failed to detach stays for the next start";
+  }
+
+  TEST(VdisplayState, RemoveKeepsOutputThatFailsToDetach) {
+    env_guard_t env;
+    temp_dir_t xdg(fs::perms::owner_all);
+    temp_dir_t home(fs::perms::owner_all);
+    ::setenv("XDG_RUNTIME_DIR", xdg.path().c_str(), 1);
+    ::setenv("HOME", home.path().c_str(), 1);
+    use_failing_helper(xdg.path());
+
+    const fs::path state = state_file_path();
+    {
+      std::ofstream out(state);
+      out << "kms card1 HDMI-A-1\n";
+    }
+
+    session_t session;
+    session.backend = backend_e::kms;
+    session.output_name = "HDMI-A-1";
+    session.connector.card = "card1";
+    session.connector.name = "HDMI-A-1";
+    session.connector.sysfs_path = "/sys/class/drm/card1-HDMI-A-1";
+
+    platf::vdisplay::remove(session);
+
+    EXPECT_EQ(read_file(state), "kms card1 HDMI-A-1\n") << "the output that failed to detach stays for the next start";
   }
 #endif
