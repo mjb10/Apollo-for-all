@@ -26,6 +26,7 @@ namespace config {
     bool linux_virtual_display;  ///< Linux: create a virtual display automatically for each stream
 #ifdef __APPLE__
     bool macos_virtual_display;  ///< macOS: create a virtual display automatically for each stream
+    bool macos_stay_awake_on_charger;  ///< macOS: keep the Mac awake on the charger, even with the lid closed, so clients can connect at any time
 #endif
     // ffmpeg params
     int qp;  // higher == more compression and less quality

@@ -200,6 +200,15 @@ const validateFallbackMode = (event) => {
       <i class="fa-solid fa-xl fa-circle-info"></i> {{ $t('config.macos_virtual_display_failed') }}
     </div>
 
+    <!-- macOS: stay awake on the charger -->
+    <Checkbox class="mb-3"
+              id="macos_stay_awake_on_charger"
+              locale-prefix="config"
+              v-model="config.macos_stay_awake_on_charger"
+              default="true"
+              v-if="platform === 'macos'"
+    ></Checkbox>
+
     <!-- SudoVDA Driver Status -->
     <div class="alert" :class="[vdisplay ? 'alert-warning' : 'alert-success']" v-if="platform === 'windows'">
       <i class="fa-solid fa-xl fa-circle-info"></i> SudoVDA Driver status: {{currentDriverStatus}}

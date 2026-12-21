@@ -443,6 +443,7 @@ namespace config {
     true, // linux_virtual_display
 #ifdef __APPLE__
     true, // macos_virtual_display
+    true, // macos_stay_awake_on_charger
 #endif
 
     28,  // qp
@@ -1114,6 +1115,7 @@ namespace config {
     bool_f(vars, "linux_virtual_display", video.linux_virtual_display);
 #ifdef __APPLE__
     bool_f(vars, "macos_virtual_display", video.macos_virtual_display);
+    bool_f(vars, "macos_stay_awake_on_charger", video.macos_stay_awake_on_charger);
 #endif
     int_f(vars, "qp", video.qp);
     int_between_f(vars, "hevc_mode", video.hevc_mode, {0, 3});
