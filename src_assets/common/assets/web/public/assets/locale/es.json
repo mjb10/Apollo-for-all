@@ -96,6 +96,8 @@
     "macos_virtual_display_ready": "La pantalla virtual funciona en esta Mac.",
     "macos_virtual_display_unavailable": "Esta versión de macOS ya no tiene la función que Apollo usa para crear pantallas virtuales. Se transmitirá la pantalla configurada hasta que Apollo se actualice.",
     "macos_virtual_display_failed": "macOS no creó bien la pantalla virtual, quizás por una actualización del sistema. Es posible que se transmita la pantalla configurada. Reinicie Apollo para volver a comprobarlo.",
+    "macos_stay_awake_on_charger": "Mantener despierta con el cargador (macOS)",
+    "macos_stay_awake_on_charger_desc": "Mientras la Mac está con el cargador, no se duerme, aunque la tapa esté cerrada, para que un cliente se pueda conectar en cualquier momento. Las pantallas se apagan igual. Con batería, cerrar la tapa duerme la Mac como siempre. Con la tapa cerrada, usa el permiso de administrador que Apollo pide al abrir.",
     "adapter_name": "Nombre del adaptador",
     "adapter_name_desc_linux_1": "Especifique manualmente un GPU a usar para capturar.",
     "adapter_name_desc_linux_2": "para encontrar todos los dispositivos capaces de VAAPI",

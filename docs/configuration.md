@@ -1102,11 +1102,11 @@ editing the `conf` file in a text editor. Use the examples as reference.
             connection. While a client is connected, the Mac does not sleep when the lid closes. If the client
             disconnects with the lid closed, Apollo waits 5 minutes for it to come back, then removes the
             virtual display and the Mac sleeps as usual. A Mac that is already asleep with the lid closed
-            cannot accept a new connection.
+            cannot accept a new connection: see `macos_stay_awake_on_charger`.
             From 1600 pixels of height (4K, iPad, MacBook) it uses Retina (2x) mode so the interface
             is not tiny, while the image keeps the client's pixels. It relies on the private `CGVirtualDisplay`
             class of macOS, which a system update may break; if the display cannot be created, Apollo streams
-            the configured display. HDR is not supported, and only one virtual display exists at a time.
+            the configured display. When the client asks for HDR, the virtual display is created with HDR. Only one virtual display exists at a time.
             At startup, Apollo checks that the virtual display classes still exist; the first time and
             after each macOS update it also creates a small test display, not the main one, and
             removes it at once.
@@ -1122,6 +1122,33 @@ editing the `conf` file in a text editor. Use the examples as reference.
     <tr>
         <td>disabled</td>
         <td>Always stream the configured display, and let the Mac sleep when the lid is closed.</td>
+    </tr>
+</table>
+
+
+### macos_stay_awake_on_charger
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            While the Mac is on the charger, it does not sleep, even with the lid closed, so a client can
+            connect at any time. The displays still turn off. On the battery, closing the lid puts the Mac to
+            sleep as usual. With the lid closed, it uses the administrator permission that Apollo asks for at
+            startup. If the administrator permission was not given, the Mac may still sleep with the lid closed
+            when the charger is plugged in or unplugged.
+            @note{Applies to macOS only.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}enabled@endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            macos_stay_awake_on_charger = enabled
+            @endcode</td>
     </tr>
 </table>
 
