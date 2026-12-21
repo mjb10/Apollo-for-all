@@ -174,6 +174,8 @@
       std::ofstream out(state);
       out << "kms card1 HDMI-A-1\nnot a valid line\n";
     }
+    // Only an owner-only state file is trusted: do not depend on the umask
+    fs::permissions(state, fs::perms::owner_read | fs::perms::owner_write);
 
     cleanup_stale();
 
@@ -193,6 +195,8 @@
       std::ofstream out(state);
       out << "kms card1 HDMI-A-1\n";
     }
+    // Only an owner-only state file is trusted: do not depend on the umask
+    fs::permissions(state, fs::perms::owner_read | fs::perms::owner_write);
 
     session_t session;
     session.backend = backend_e::kms;
