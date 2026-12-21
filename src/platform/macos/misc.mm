@@ -72,6 +72,11 @@ namespace platf {
     // be null, and therefore generate this warning. Since we are weakly linking
     // when compiling with earlier Xcode versions, the check for null is
     // necessary, and so we ignore the warning.
+#ifndef SUNSHINE_TESTS
+    // Each version has its own signature. A new one always starts without the permissions of the previous one,
+    // even if macOS would still accept them. Does nothing when the signature did not change.
+    permissions::forget_stale(appdata() / "macos_permissions");
+#endif
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
 #pragma clang diagnostic ignored "-Wtautological-pointer-compare"
@@ -81,10 +86,6 @@ namespace platf {
         !CGPreflightScreenCaptureAccess()) {
       BOOST_LOG(error) << "No screen capture permission!"sv;
       BOOST_LOG(error) << "Please activate it in 'System Preferences' -> 'Privacy' -> 'Screen Recording'"sv;
-#ifndef SUNSHINE_TESTS
-      // A permission given to another signature never matches again: macOS has to forget it first
-      permissions::forget_stale(appdata() / "macos_permissions");
-#endif
       CGRequestScreenCaptureAccess();
 #ifndef SUNSHINE_TESTS
       permissions::restart_when_granted();

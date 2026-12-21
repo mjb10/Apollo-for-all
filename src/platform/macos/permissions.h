@@ -5,8 +5,9 @@
  * macOS ties the permissions (screen recording, accessibility, audio) to the signature of the app. When the
  * signature changes, the permission saved for the old one never matches again, and turning it off and on in
  * Settings does not fix it. The only way out is to reset the permissions with tccutil and grant them again.
- * This module does that once per signature, remembers which signature has the permission, and restarts Apollo
- * when the user grants screen capture, because macOS only applies that permission on the next launch.
+ * This module does that once per signature, every time Apollo opens with a new one (each version has its own),
+ * remembers which signature has the permission, and restarts Apollo when the user grants screen capture, because
+ * macOS only applies that permission on the next launch.
  */
 #pragma once
 
@@ -20,6 +21,7 @@ namespace platf::permissions {
 
   /**
    * @brief Forget the permissions given to an Apollo signed differently, and start again if there was something to forget.
+   * Called at every start, before checking the permissions: does nothing when the signature did not change.
    * @param file File where the signature that has the permission is saved.
    */
   void forget_stale(const std::filesystem::path &file);
