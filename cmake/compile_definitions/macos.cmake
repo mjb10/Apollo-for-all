@@ -64,6 +64,8 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/permissions.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/power.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/power.mm"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/standby.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/standby.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/ui_events.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/ui_events.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/publish.cpp"
