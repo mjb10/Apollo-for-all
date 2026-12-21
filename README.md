@@ -43,6 +43,7 @@ If you want to use your dGPU, just set the `Adapter Name` to your dGPU and enabl
 
 ## About HDR
 
+### Windows
 HDR starts supporting from Windows 11 23H2 and generally supported on 24H2. Some systems might not have HDR toggle on 23H2 and you just need to upgrade to 24H2. Any system lower than 23H2/Windows 10 will not have HDR option available.
 
 > [!NOTE]
@@ -60,16 +61,10 @@ In short, ICC color correction should be totally useless while streaming HDR. It
 
 It's very complicated to explain why HDR is a total mess, and why enabling HDR makes the image appear dark/yellow. If it's your first time got HDR streaming working, and thinks HDR looks awful, you're right, but that's not Apollo's fault, it's your device that tone mapped SDR content to the maximum of the capability of its screen, there's no headroom for anything beyond that actual peak brightness for HDR. For details, please take a look [here](https://github.com/ClassicOldSong/Apollo/issues/164).
 
-For client devices, usually Apple products that have HDR capability can be trusted to have good results, other than that, your luck depends.
+### Apple
+MacOS HDR is supported. For client devices, usually Apple products that have HDR capability can be trusted to have good results, other than that, your luck depends. In our cases the screen showed too dark but you have the option to enable it or not from the moonlight settings.
 
-<details>
-<summary>DEPRECATION ALERT</summary>
 
-Enabling HDR is **generally not recommended** with **ANY streaming solutions** at this moment, probably in the long term. The issue with **HDR itself** is huge, with loads of semi-incompatible standards, and massive variance between device configurations and capabilities. Game support for HDR is still choppy.
-
-SDR actually provides much more stable color accuracy, and are widely supported throughout most devices you can imagine. For games, art style can easily overcome the shortcoming with no HDR, and SDR has pretty standard workflows to ensure their visual performance. So HDR isn't *that* important in most of the cases.
-
-</details>
 
 ## How to run multiple instances of Apollo for multiple virtual displays
 
@@ -139,20 +134,6 @@ SudoVDA: Virtual Display Adapter Driver used in Apollo
 
 **NOTE**: Artemis currently supports Android only. Other platforms will come later.
 
-## Support
-
-Currently support is only provided via GitHub Issues/Discussions.
-
-No real time chat support will ever be provided for Apollo and Artemis. Including but not limited to:
-
-- Discord
-- Telegram
-- Whatsapp
-- QQ
-- WeChat 
-
-> When there's a chat, there're dramas. -- Confucius
-
 ## Downloads
 
 ### Direct Download
@@ -194,7 +175,7 @@ See more details on the chocolatey package [here](https://community.chocolatey.o
 
 
 ### For Linux
-See **bins/** folder and search for the Appimage file.
+Download the Appimage binary from this [Releases](https://github.com/mjb10/Apollo-for-all/releases)
 
 ### For MacOS
 Apple Silicon (arm64) only. Download `Apollo-macos-arm64-<version>.dmg` from [Releases](https://github.com/mjb10/Apollo-for-all/releases), open it, then drag **Apollo** into **Applications**. It has to live in `/Applications`: the web UI files are looked up there.
@@ -228,22 +209,6 @@ To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is i
 ```bash
 scripts/macos_build.sh all
 ```
-
-The result is `bins/Apollo-macos-arm64.dmg`.
-
-## Disclaimer
-
-I got kicked from Moonlight and Sunshine's Discord server and banned from Sunshine's GitHub repo literally for helping people out.
-
-This is what I got for finding a bug, opened an issue, getting no response, troubleshoot myself, fixed the issue myself, shared it by PR to the main repo hoping my efforts can help someone else during the maintenance gap.
-
-Yes, I'm going away. [Apollo](https://github.com/ClassicOldSong/Apollo) and [Artemis(Moonlight Noir)](https://github.com/ClassicOldSong/moonlight-android) will no longer be compatible with OG Sunshine and OG Moonlight eventually, but they'll work even better with much more carefully designed features.
-
-The Moonlight repo had stayed silent for 5 months, with nobody actually responding to issues, and people are getting totally no help besides the limited FAQ in their Discord server. I tried to answer issues and questions, solve problems within my ability but I got kicked out just for helping others.
-
-**PRs for feature improvements are welcomed here unlike the main repo, your ideas are more likely to be appreciated and your efforts are actually being respected. We welcome people who can and willing to share their efforts, helping yourselves and other people in need.**
-
-**Update**: They have contacted me and apologized for this incident, but the fact it **happened** still motivated me to start my own fork.
 
 ## License
 
