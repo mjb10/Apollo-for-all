@@ -1,4 +1,12 @@
-# Apollo
+# Apollo-for-all
+
+### This is an Apollo fork!
+
+The goal for this repo is to support and make binaries for MacOS and Linux. The original repo only supports Windows.
+
+For the original repo see [Apollo](https://github.com/ClassicOldSong/Apollo)
+
+---
 
 Apollo is a self-hosted desktop stream host for [Artemis(Moonlight Noir)](https://github.com/ClassicOldSong/moonlight-android). Offering low latency, native client resolution, cloud gaming server capabilities with support for AMD, Intel, and Nvidia GPUs for hardware encoding. Software encoding is also available. A web UI is provided to allow configuration and client pairing from your favorite web browser. Pair from the local server or any mobile device.
 
