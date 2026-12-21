@@ -4,9 +4,19 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Agregado
+
+- `docs/auditoria-2026-12-21.md`: auditoría del código propio del fork, con 19 hallazgos ordenados por importancia.
+
 ### Cambiado
 
 - `bins/` ya no se guarda en git. El AppImage de Linux y el `.dmg` de macOS se bajan de los releases de GitHub.
+
+### Corregido
+
+- Linux y macOS: un comando que lanza Apollo (el helper del monitor virtual, `swaymsg`, `xrandr` o `sudo pmset`) a veces se daba por fallido aunque hubiera funcionado, porque otra parte de Apollo recogía su resultado primero. En macOS, eso podía dejar dormir a la Mac con la tapa cerrada en pleno stream.
+- Linux: si el monitor virtual no se puede desconectar al terminar el stream, Apollo lo vuelve a intentar en el próximo arranque. Antes quedaba conectado y nadie lo volvía a intentar.
+- Linux: el helper del monitor virtual, que corre como root con `sudo`, ya no busca `bash` en el PATH de quien lo llama. Con un `sudo` sin `secure_path`, un programa del usuario podía conseguir root sin contraseña.
 
 ## [0.2.2] - 2026-12-21
 
