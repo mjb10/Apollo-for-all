@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Cambiado
+
+- macOS: cada versión tiene su propia firma (el requisito designado incluye la versión). Después de actualizar, Apollo borra los permisos de la versión anterior y macOS los pide de nuevo.
+
 ### Corregido
 
 - macOS: al conectarse con la tapa cerrada después de un rato sin clientes, el stream podía verse negro hasta abrir y cerrar la tapa. Apollo contaba como monitor una pantalla de reemplazo sin nombre que macOS muestra cuando no hay ninguna encendida.

@@ -7,7 +7,7 @@ Fecha de corte: **2026-12-20**
 Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS arm64 aislado: `scripts/macos_build.sh`, con las dependencias en `.cache/` (ver `AGENTS.md`, "Build de macOS (.dmg)").
 
 - **Build**: OK, con `-DBUILD_WERROR=ON`, en macOS 15.8 (Apple Silicon) con las Command Line Tools.
-- **Paquete**: `Apollo-macos-arm64-<versión>.dmg`, publicado en los releases de GitHub (unos 29 MB; la app ocupa 64 MB). Firmado con el certificado local (`codesign --verify --deep --strict` OK), `Info.plist` válido, sin LC_RPATH, y todas las dylibs dentro de `Contents/Frameworks`. Necesita macOS 15.8 o posterior (la versión de la máquina de build). Comprobado con dos versiones distintas de la app: el requisito de firma es el mismo y cada una cumple el de la otra. Falta confirmar que macOS conserva los permisos al instalar la versión siguiente.
+- **Paquete**: `Apollo-macos-arm64-<versión>.dmg`, publicado en los releases de GitHub (unos 29 MB; la app ocupa 64 MB). Firmado con el certificado local (`codesign --verify --deep --strict` OK), `Info.plist` válido, sin LC_RPATH, y todas las dylibs dentro de `Contents/Frameworks`. Necesita macOS 15.8 o posterior (la versión de la máquina de build). Comprobado con dos versiones distintas de la app, antes de agregar la versión al requisito de firma: ambas cumplían el mismo requisito. Con la firma por versión, cada una tiene su propio requisito (ver "Firma por versión"). Falta confirmar que macOS pide los permisos de nuevo al instalar la versión siguiente.
 - **Audio del sistema**: funciona sin driver. Probado el 2026-12-20 en esta Mac (macOS 15.8.3, salida a 44.1 kHz) con una app de prueba que usa el mismo `av_audio.mm`: capturó un tono de 440 Hz en 2, 6 y 8 canales a 48 kHz, sin pérdidas, y silencio al cortar el tono. Falta probarlo en un stream real.
 - **Display virtual**: probado el 2026-12-20 en la misma Mac (macOS 15.8.3, M4 Pro) con una app de prueba que usa el mismo `virtual_display.mm` y la captura anterior (AVFoundation, `av_video.m`). Se crearon pantallas de 1920x1080@60, 2560x1440@120, 2340x1080@90, 3840x2160@60 (Retina) y 2732x2048@120 (Retina), todas con los píxeles y la frecuencia exactos. Crear tardó entre 0,2 y 0,6 s y quitar, entre 0,1 y 0,3 s; al quitarla, la disposición de las pantallas queda igual a la inicial. La captura dio 60 cuadros por segundo a 1920x1080 y a 3840x2160 (5 s cada una), con separación máxima entre cuadros de 40 ms y 24 ms. Falta probar la captura a más de 60 Hz, y el mouse y el teclado sobre la pantalla virtual.
 - **Tapa y escritorio real**: la pantalla virtual solo existe con la tapa cerrada y sin otro monitor. Probado el 2026-12-20 con un programa que usa el mismo `virtual_display.mm` y simula la tapa: con la tapa abierta nunca se crea; al cerrarla, la virtual queda lista para capturar en 0,3 a 0,5 s; al abrirla, el escritorio real vuelve en 0,5 a 0,8 s, también con el stream trabado, con el cliente cortado, con Apollo sin responder y tras tres ciclos seguidos. Si el proceso muere, macOS quita la pantalla virtual. Comprobado cada vez desde otro proceso. Con la tapa real, la Mac siguió despierta al cerrarla y la pantalla virtual se vio en el stream. Sin probar: desenchufar el cargador con la tapa cerrada y un monitor externo.
@@ -57,6 +57,17 @@ Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS 
 | H9. Documentación de la versión 0.2.0 | `tarea/h9` | Integrada en master | Prueba real, notas y nombre del `.dmg` con la versión. |
 | N1. Pantalla sin nombre y encendido al conectar | `tarea/n1` | Integrada en `dev/macos-pantalla-negra` | La pantalla de reemplazo sin nombre no cuenta como monitor; las pantallas se encienden al conectarse un cliente con la tapa cerrada. |
 | N2. Documentación de la pantalla negra | `tarea/n2` | Integrada en `dev/macos-pantalla-negra` | `AGENTS.md`, `STATUS.md` y `CHANGELOG.md`. |
+| F1. Firma con la versión | `tarea/f1` | Integrada en `dev/macos-pantalla-negra` | `scripts/macos_build.sh` agrega la versión al requisito designado. |
+| F2. Permisos borrados en cada firma nueva | `tarea/f2` | Integrada en `dev/macos-pantalla-negra` | `forget_stale` se llama en cada arranque. |
+| F3. Documentación de la firma por versión | `tarea/f3` | Integrada en `dev/macos-pantalla-negra` | `AGENTS.md`, `README.md`, `STATUS.md` y `CHANGELOG.md`. |
+
+## Firma por versión, 2026-12-21
+
+**Estado: hecho, falta probarlo al actualizar en la Mac real.**
+
+- F1: `scripts/macos_build.sh` firma con el requisito designado `identifier "io.github.apollo-for-all.apollo" and certificate leaf = H"..." and info[CFBundleShortVersionString] = "<versión>"`. Falla si el requisito no nombra el certificado y la versión. Recompilar la misma versión conserva los permisos; una versión nueva los pide de nuevo. Sin certificado, la firma es ad-hoc.
+- F2: `permissions::forget_stale` se llama en cada arranque, antes de revisar el permiso de pantalla. Si la firma cambió respecto de la guardada en `~/.config/sunshine/macos_permissions`, corre `tccutil reset All io.github.apollo-for-all.apollo`, guarda la firma nueva y vuelve a ejecutar Apollo. Así también se borran los permisos de una versión anterior cuya firma no incluía la versión (hasta la 0.2.0).
+- Los permisos que se piden de nuevo: grabación de pantalla, accesibilidad y grabación de audio del sistema. El permiso de administrador (regla de sudoers para `pmset`) no depende de la firma y no se vuelve a pedir.
 
 ## Pantalla negra con la tapa cerrada, 2026-12-21
 
@@ -136,6 +147,7 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
 6. Opcional (macOS, HDR): al retomar una sesión con otro pedido de HDR, volver a crear la pantalla virtual. Hoy hay que cerrar la app en Moonlight.
 7. Opcional (macOS, HDR): un ajuste para subir el nivel de blanco del contenido SDR en HDR, parecido al de Windows.
 8. **Prueba manual pendiente** (macOS, pantalla negra): con la tapa cerrada, desconectarse y esperar más de 5 minutos (Apollo quita la pantalla virtual). Después conectarse sin abrir la tapa: el stream tiene que mostrar el escritorio. El registro tiene que decir `A client connected with the lid closed: turning the displays on`, y `Display ... has no name` si aparece la pantalla de reemplazo.
+9. **Prueba manual pendiente** (macOS, firma por versión): instalar una versión nueva sobre la anterior y abrirla. El registro tiene que decir `Apollo has a new signature: forgetting the permissions given to the previous one`, y macOS tiene que pedir de nuevo los permisos.
 
 ## Limitaciones conocidas
 
