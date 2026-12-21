@@ -196,6 +196,19 @@ TEST(VirtualDisplayTest, HasRealDisplay) {
 }
 
 /**
+ * @brief A display with an empty name is the macOS placeholder, not a real monitor.
+ */
+TEST(VirtualDisplayTest, UnnamedDisplayIsNotReal) {
+  using platf::power::lid_e;
+  using detail::display_info_t;
+  const std::vector<display_info_t> unnamed {{24, false, true}};
+  const std::vector<display_info_t> unnamed_and_named {{24, false, true}, {2, false, false}};
+  EXPECT_FALSE(detail::has_real_display(unnamed, lid_e::closed));
+  EXPECT_FALSE(detail::has_real_display(unnamed, lid_e::none));
+  EXPECT_TRUE(detail::has_real_display(unnamed_and_named, lid_e::closed));
+}
+
+/**
  * @brief The virtual display is wanted only with the lid closed or absent, the app in use and no real display.
  */
 TEST(VirtualDisplayTest, WantsVirtual) {
