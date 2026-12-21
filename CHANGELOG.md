@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Corregido
+
+- macOS: al conectarse con la tapa cerrada después de un rato sin clientes, el stream podía verse negro hasta abrir y cerrar la tapa. Apollo contaba como monitor una pantalla de reemplazo sin nombre que macOS muestra cuando no hay ninguna encendida.
+
 ## [0.2.0] - 2026-12-20
 
 ### Agregado
