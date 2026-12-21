@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 #
 # apollo-vdisplay-helper: plug or unplug a virtual monitor on a DRM connector.
 #
@@ -13,9 +13,13 @@
 #
 # Exit codes: 0 ok, 1 runtime failure, 2 not root, 64 usage or validation error.
 
+# Fixed PATH first, then bash from it: under sudo, `#!/usr/bin/env bash` would take bash from the caller's PATH.
+PATH=/run/current-system/sw/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+[ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"
+
 set -euo pipefail
 umask 077
-export PATH=/run/current-system/sw/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 PROG=apollo-vdisplay-helper
 DEFAULT_SYSFS=/sys/class/drm
