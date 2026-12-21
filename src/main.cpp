@@ -30,6 +30,7 @@
   #include "platform/macos/lid_permission.h"
   #include "platform/macos/permissions.h"
   #include "platform/macos/power.h"
+  #include "platform/macos/standby.h"
   #include "platform/macos/ui_events.h"
   #include "platform/macos/virtual_display/virtual_display.h"
 #endif
@@ -385,6 +386,11 @@ int main(int argc, char *argv[]) {
 #ifdef __APPLE__
   // A previous Apollo that crashed may have left the Mac awake with the lid closed
   platf::power::reset();
+  // On the charger, keep the Mac awake with the lid closed, so a client can connect at any time
+  std::unique_ptr<platf::deinit_t> standby_guard;
+  if (config::video.macos_stay_awake_on_charger) {
+    standby_guard = platf::standby::start();
+  }
   // A macOS update can break the private API behind the virtual display: find out now, not when a client connects
   if (config::video.macos_virtual_display) {
     platf::vdisplay::check(platf::appdata() / "macos_vdisplay_check");

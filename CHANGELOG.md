@@ -2,7 +2,20 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
-## [Sin publicar]
+## [0.2.2] - 2026-12-21
+
+### Cambiado
+
+- macOS: cada versión tiene su propia firma (el requisito designado incluye la versión). Después de actualizar, Apollo borra los permisos de la versión anterior y macOS los pide de nuevo.
+- macOS: con el cargador, la Mac no se duerme aunque la tapa esté cerrada, así un cliente se puede conectar en cualquier momento (opción `macos_stay_awake_on_charger`, activada por defecto). Con batería, cerrar la tapa la duerme como siempre.
+
+### Corregido
+
+- macOS: al conectarse con la tapa cerrada después de un rato sin clientes, el stream podía verse negro hasta abrir y cerrar la tapa. Apollo contaba como monitor una pantalla de reemplazo sin nombre que macOS muestra cuando no hay ninguna encendida.
+
+### Notas
+
+- La versión 0.2.1 no se publicó: fue una versión de prueba.
 
 ## [0.2.0] - 2026-12-20
 

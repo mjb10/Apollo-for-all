@@ -315,6 +315,8 @@
     "macos_virtual_display_ready": "The virtual display works on this Mac.",
     "macos_virtual_display_unavailable": "This version of macOS no longer has the function Apollo uses to create virtual displays. Streams will show the configured display until Apollo is updated.",
     "macos_virtual_display_failed": "macOS did not create the virtual display correctly, maybe because of a system update. Streams may show the configured display instead. Restart Apollo to check again.",
+    "macos_stay_awake_on_charger": "Stay Awake on the Charger (macOS)",
+    "macos_stay_awake_on_charger_desc": "While the Mac is on the charger, it does not sleep, even with the lid closed, so a client can connect at any time. The displays still turn off. On the battery, closing the lid puts the Mac to sleep as usual. With the lid closed, it uses the administrator permission that Apollo asks for at startup.",
     "keep_sink_default": "Keep virtual sink as default",
     "keep_sink_default_desc": "Whether to force selected virtual sink as default (effective when host audio output is disabled).",
     "key_repeat_delay": "Key Repeat Delay",

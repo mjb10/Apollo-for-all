@@ -163,11 +163,12 @@ namespace platf::vdisplay {
     struct display_info_t {
       std::uint32_t display_id;  ///< CGDirectDisplayID.
       bool builtin;  ///< The panel of the Mac itself.
+      bool unnamed = false;  ///< macOS knows the screen but gives it no name: the placeholder it shows when no display is on. It shows no image.
     };
 
     /**
      * @brief Whether there is a real display somebody can look at. `displays` are the online ones without Apollo's own.
-     *        The built-in panel does not count while the lid is closed.
+     *        The built-in panel does not count while the lid is closed. A display without a name does not count either.
      */
     bool has_real_display(const std::vector<display_info_t> &displays, power::lid_e lid);
 
