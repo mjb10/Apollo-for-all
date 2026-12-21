@@ -30,7 +30,7 @@ Guía para cualquier agente de IA que trabaje en este repositorio.
 | `/opt/src/libva` | Fuentes de libva 2.24.1. |
 | `/opt/apollo-tools/build.sh` | Symlink a `/work/apollo/scripts/apollo-dev-build.sh`. |
 | `/src` | Repo del host montado en solo lectura. |
-| `/out` | Carpeta `bins/` del host. Solo recibe el `.AppImage` final. |
+| `/out` | Carpeta `bins/` del host, ignorada por git. Solo recibe el `.AppImage` final. |
 
 El árbol `/build/apollo` ya no existe. Las listas de apt se borran para ahorrar disco: el script de build instala los paquetes que falten con `apt-get update` previo.
 
@@ -160,7 +160,7 @@ Decisiones y por qué:
 - Correr el binario (incluso `--version`) crea `~/.config/sunshine/`. En pruebas automáticas, usar solo `--help`.
 - **Firma**: macOS ata los permisos a la firma. Una firma ad-hoc cambia en cada build y obliga a dar los permisos de nuevo. Con el certificado local, el requisito designado incluye la versión: `identifier "io.github.apollo-for-all.apollo" and certificate leaf = H"..." and info[CFBundleShortVersionString] = "<versión>"`. Así cada versión nueva pide los permisos de nuevo, y recompilar la misma versión los conserva. El certificado es autofirmado, vence en diciembre de 2036, no está marcado como confiable y no sirve para distribuir la app. Está en un llavero aparte, que solo se agrega a la lista de búsqueda mientras se firma. Si el certificado no existe, `package` firma ad-hoc. No leer, copiar ni commitear esa carpeta: tiene la clave privada. Si se borra, hay que crear otro y volver a dar los permisos.
 
-El `.dmg` no se guarda en git (`bins/*.dmg` está en `.gitignore`): se publica en los releases de GitHub. Compilarlo desde el commit que se etiqueta, con el árbol limpio y `BRANCH=master BUILD_VERSION=<versión> COMMIT=<hash>`, para que la versión no salga como `0.0.0` ni `.dirty`. Antes de publicarlo, comprobar que no tenga datos personales. Al publicarlo, se renombra con la versión: `Apollo-macos-arm64-<versión>.dmg`. Cada `.dmg` nuevo lleva un número de versión nuevo.
+Los binarios no se guardan en git (`bins/` está en `.gitignore`): el `.dmg` y el AppImage se publican en los releases de GitHub. Compilar el `.dmg` desde el commit que se etiqueta, con el árbol limpio y `BRANCH=master BUILD_VERSION=<versión> COMMIT=<hash>`, para que la versión no salga como `0.0.0` ni `.dirty`. Antes de publicarlo, comprobar que no tenga datos personales. Al publicarlo, se renombra con la versión: `Apollo-macos-arm64-<versión>.dmg`. Cada `.dmg` nuevo lleva un número de versión nuevo.
 
 Audio en macOS:
 

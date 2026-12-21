@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [Sin publicar]
+
+### Cambiado
+
+- `bins/` ya no se guarda en git. El AppImage de Linux y el `.dmg` de macOS se bajan de los releases de GitHub.
+
 ## [0.2.2] - 2026-12-21
 
 ### Cambiado
