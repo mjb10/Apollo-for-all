@@ -25,6 +25,7 @@ SIGN_PASSWORD_FILE="$SIGN_DIR/keychain-password"
 SIGN_NAME="Apollo-for-all local build"
 SIGN_ARGS=()
 SIGN_USED_CERT=0
+SIGN_HASH=""
 USER_KEYCHAINS=""
 USER_KEYCHAIN_ITEMS=()
 _CERT_TMP=""
@@ -347,11 +348,12 @@ EOF
   echo "$SIGN_DIR is private: do not share it or commit it to git."
 }
 
-# Fills SIGN_ARGS for codesign. With the local certificate, the designated requirement is the identifier plus the
-# certificate, so it stays the same across builds and macOS keeps the permissions. Without it: ad-hoc, with a note.
+# Fills SIGN_ARGS for codesign. With the local certificate, package adds the version to the designated requirement,
+# so each version has its own and macOS asks for the permissions again. Without it: ad-hoc, which changes with every build.
 setup_signing() {
   SIGN_ARGS=()
   SIGN_USED_CERT=0
+  SIGN_HASH=""
   if [ ! -e "$SIGN_KEYCHAIN" ]; then
     SIGN_ARGS=(--sign -)
     echo "note: ad-hoc signature, macOS will ask for the permissions again after every build; run 'scripts/macos_build.sh cert' once to avoid it" >&2
@@ -372,6 +374,7 @@ setup_signing() {
   fi
 
   SIGN_ARGS=(--keychain "$SIGN_KEYCHAIN" --timestamp=none --sign "$hash")
+  SIGN_HASH="$hash"
   SIGN_USED_CERT=1
 }
 
@@ -486,6 +489,7 @@ case "${1:-}" in
     fi
 
     # Signing (setup_signing): the local certificate if it exists, otherwise ad-hoc. Dylibs first, then the bundle.
+    # With the certificate, the app carries its version in the designated requirement (see setup_signing).
     shopt -s nullglob
     dylibs=("$APP/Contents/Frameworks/"*.dylib)
     shopt -u nullglob
@@ -493,15 +497,25 @@ case "${1:-}" in
     if [ "${#dylibs[@]}" -gt 0 ]; then
       codesign --force "${SIGN_ARGS[@]}" "${dylibs[@]}"
     fi
-    codesign --force "${SIGN_ARGS[@]}" "$APP"
+    if [ "$SIGN_USED_CERT" = 1 ]; then
+      bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+      app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+      if [ -z "$bundle_id" ] || [ -z "$app_version" ]; then
+        echo "error: cannot read CFBundleIdentifier or CFBundleShortVersionString from $APP/Contents/Info.plist" >&2
+        exit 1
+      fi
+      codesign --force "${SIGN_ARGS[@]}" --requirements "=designated => identifier \"$bundle_id\" and certificate leaf = H\"$SIGN_HASH\" and info[CFBundleShortVersionString] = \"$app_version\"" "$APP"
+    else
+      codesign --force "${SIGN_ARGS[@]}" "$APP"
+    fi
     end_signing
     codesign --verify --strict --verbose=2 "$APP"
     if [ "$SIGN_USED_CERT" = 1 ]; then
-      # The requirement must name the certificate, not the binary hash (cdhash), or permissions would not survive.
+      # The requirement must name the certificate and the version: each version gets its own, so macOS asks for the permissions again.
       designated="$(codesign -d -r- "$APP" 2>&1)"
       case "$designated" in
-        *certificate*) ;;
-        *) echo "error: the designated requirement does not name the certificate: $designated" >&2; exit 1 ;;
+        *certificate*CFBundleShortVersionString*\"$app_version\"*) ;;
+        *) echo "error: the designated requirement does not name the certificate and the version: $designated" >&2; exit 1 ;;
       esac
     fi
 
