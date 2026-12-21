@@ -147,6 +147,13 @@ namespace platf::power {
     std::chrono::steady_clock::time_point next_unblock {};  ///< Earliest next try to unblock.
     std::chrono::steady_clock::time_point next_battery_check {};  ///< Next battery reading.
 
+    /// Protects the requests below. Taken before guardian_mutex and block_mutex, never after.
+    std::mutex request_mutex;
+    bool stream_lid = false;  ///< Last request of prevent_lid_sleep() (the stream).
+    bool stream_block = false;  ///< Last request of block_sleep() (the stream).
+    bool charger = false;  ///< Whether stay_awake_on_charger() is on.
+    IOPMAssertionID idle_assertion = kIOPMNullAssertionID;  ///< Keeps the Mac from sleeping when idle while stay_awake_on_charger() is on.
+
     /**
      * @brief Path of the file that records that this Apollo has blocked sleep.
      * @return The path inside the Apollo app data folder.
@@ -288,13 +295,13 @@ namespace platf::power {
     return state;
   }
 
-  bool prevent_lid_sleep(bool prevent) {
+  static bool apply_lid_sleep(bool prevent) {
     if (prevent) {
       if (lid() == lid_e::none) {
         return false;
       }
 
-      // macOS can overwrite the flag, so this is called again and again while streaming
+      // macOS can overwrite the flag, so this is called again and again while a client needs it
       if (!ensure_guardian()) {
         static bool warned = false;
         if (!warned) {
@@ -311,7 +318,7 @@ namespace platf::power {
       std::lock_guard lock(guardian_mutex);
       if (!prevented) {
         prevented = true;
-        BOOST_LOG(info) << "The Mac will stay awake if the lid is closed while streaming"sv;
+        BOOST_LOG(info) << "The Mac will stay awake if the lid is closed"sv;
       }
       return true;
     }
@@ -329,7 +336,7 @@ namespace platf::power {
     return ok;
   }
 
-  bool block_sleep(bool block) {
+  static bool apply_block_sleep(bool block) {
     using namespace std::chrono_literals;
     std::lock_guard lock(block_mutex);
     const auto now = std::chrono::steady_clock::now();
@@ -399,6 +406,44 @@ namespace platf::power {
       }
     }
     return blocked;
+  }
+
+  bool prevent_lid_sleep(bool prevent) {
+    std::lock_guard lock(request_mutex);
+    stream_lid = prevent;
+    return apply_lid_sleep(detail::keep_lid_awake(stream_lid, charger));
+  }
+
+  bool block_sleep(bool block) {
+    std::lock_guard lock(request_mutex);
+    stream_block = block;
+    return apply_block_sleep(detail::keep_blocked(stream_block, charger, lid()));
+  }
+
+  void stay_awake_on_charger(bool on) {
+    std::lock_guard lock(request_mutex);
+    charger = on;
+    apply_lid_sleep(detail::keep_lid_awake(stream_lid, charger));
+    apply_block_sleep(detail::keep_blocked(stream_block, charger, lid()));
+
+    // The lid flag only covers a closed lid: with the lid open, the Mac could still sleep when idle
+    if (on && idle_assertion == kIOPMNullAssertionID) {
+      IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleSystemSleep, kIOPMAssertionLevelOn, CFSTR("Apollo waits for clients on the charger"), &idle_assertion);
+    } else if (!on && idle_assertion != kIOPMNullAssertionID) {
+      IOPMAssertionRelease(idle_assertion);
+      idle_assertion = kIOPMNullAssertionID;
+    }
+  }
+
+  bool on_charger() {
+    CFTypeRef info = IOPSCopyPowerSourcesInfo();
+    if (info == nullptr) {
+      return false;
+    }
+    CFStringRef type = IOPSGetProvidingPowerSourceType(info);  // Not retained
+    const bool result = type != nullptr && CFEqual(type, CFSTR(kIOPSACPowerValue));
+    CFRelease(info);
+    return result;
   }
 
   void keep_display_on(bool on) {
@@ -527,6 +572,14 @@ namespace platf::power {
 
     bool battery_low(bool on_battery, int percent) {
       return on_battery && percent >= 0 && percent <= low_battery_percent;
+    }
+
+    bool keep_lid_awake(bool stream, bool charger) {
+      return stream || charger;
+    }
+
+    bool keep_blocked(bool stream, bool charger, lid_e lid) {
+      return stream || (charger && lid == lid_e::closed);
     }
 
     bool has_graphics(std::int64_t capabilities) {
