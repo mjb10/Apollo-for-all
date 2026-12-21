@@ -44,6 +44,8 @@
 
   // _SH constants for _wfsopen()
   #include <share.h>
+#else
+  #include "platform/child_wait.h"
 #endif
 
 #define DEFAULT_APP_IMAGE_PATH SUNSHINE_ASSETS_DIR "/box.png"
@@ -642,6 +644,11 @@ namespace proc {
     // calls to bp::wait() and platf::process_group_running() which both
     // invoke waitpid() under the hood.
     auto reaper = util::fail_guard([]() {
+      // Skip this round while other code waits for a child of its own (see platf::child_wait_mutex)
+      std::unique_lock<std::shared_mutex> lock(platf::child_wait_mutex(), std::try_to_lock);
+      if (!lock.owns_lock()) {
+        return;
+      }
       while (waitpid(-1, nullptr, WNOHANG) > 0);
     });
 #endif

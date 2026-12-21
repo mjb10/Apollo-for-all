@@ -4,6 +4,8 @@
  */
 #include "kms_connector.h"
 
+#include "src/platform/child_wait.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -249,6 +251,9 @@ namespace platf::vdisplay::kms {
       argv.push_back(s.data());
     }
     argv.push_back(nullptr);
+
+    // Until the child is collected below, keep the process reaper (proc::proc_t::running) from taking it
+    std::shared_lock<std::shared_mutex> child_wait(platf::child_wait_mutex());
 
     int pipefd[2];
     if (pipe2(pipefd, O_CLOEXEC) != 0) {

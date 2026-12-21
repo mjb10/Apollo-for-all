@@ -4,6 +4,7 @@
  */
 #include "src/platform/linux/virtual_display/compositor.h"
 
+#include "src/platform/child_wait.h"
 #include "src/platform/linux/virtual_display/edid.h"
 
 #include <algorithm>
@@ -505,6 +506,9 @@ namespace platf::vdisplay::compositor {
       args.push_back(const_cast<char *>(arg.c_str()));
     }
     args.push_back(nullptr);
+
+    // Until the child is collected below, keep the process reaper (proc::proc_t::running) from taking it
+    std::shared_lock<std::shared_mutex> child_wait(platf::child_wait_mutex());
 
     int pipefd[2];
     if (pipe2(pipefd, O_CLOEXEC) != 0) {
