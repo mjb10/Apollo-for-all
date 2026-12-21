@@ -7,6 +7,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ### Cambiado
 
 - macOS: cada versión tiene su propia firma (el requisito designado incluye la versión). Después de actualizar, Apollo borra los permisos de la versión anterior y macOS los pide de nuevo.
+- macOS: con el cargador, la Mac no se duerme aunque la tapa esté cerrada, así un cliente se puede conectar en cualquier momento (opción `macos_stay_awake_on_charger`, activada por defecto). Con batería, cerrar la tapa la duerme como siempre.
 
 ### Corregido
 
