@@ -2,7 +2,7 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
-## [Sin publicar]
+## [0.2.2] - 2026-12-21
 
 ### Cambiado
 
@@ -12,6 +12,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ### Corregido
 
 - macOS: al conectarse con la tapa cerrada después de un rato sin clientes, el stream podía verse negro hasta abrir y cerrar la tapa. Apollo contaba como monitor una pantalla de reemplazo sin nombre que macOS muestra cuando no hay ninguna encendida.
+
+### Notas
+
+- La versión 0.2.1 no se publicó: fue una versión de prueba.
 
 ## [0.2.0] - 2026-12-20
 
