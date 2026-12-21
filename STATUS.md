@@ -118,7 +118,7 @@ Todas las tareas (A a O) están integradas en `master`. Sus ramas y clones fuero
   - `ConfigConsistencyTest` (2): opciones de Apollo que faltan en `docs/configuration.md` y en `en.json`, y diferencias de orden causadas por `isolated_virtual_display_option`.
   - `MdnsInstanceNameTest` (3): los tests esperan "Sunshine" y Apollo devuelve "Apollo".
   - Los 32 tests del display virtual (EDID, KMS, archivo de estado) pasan. Los 9 tests de pairing también.
-- **AppImage**: `bins/Apollo-x86_64.AppImage`, de 43.764.216 bytes, ejecutable y versionado en el repo. Smoke test: `--help` funciona, no faltan bibliotecas y incluye el helper `usr/libexec/apollo/apollo-vdisplay-helper`.
+- **AppImage**: `bins/Apollo-x86_64.AppImage`, de 43.764.216 bytes, ejecutable. Ya no se guarda en git: se publica en los releases de GitHub. Smoke test: `--help` funciona, no faltan bibliotecas y incluye el helper `usr/libexec/apollo/apollo-vdisplay-helper`.
 - **Prueba real**: funciona en niri (Wayland), en el sistema principal del usuario. X11 todavía no se probó.
 - **Disco**: la imagen de desarrollo pasó de 20.1 GB a 6.6 GB. Al terminar el trabajo se borraron el contenedor `apollo-dev` y las imágenes `apollo-dev:base` y `ubuntu:22.04`.
 
