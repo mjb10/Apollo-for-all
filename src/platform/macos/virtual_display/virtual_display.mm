@@ -30,6 +30,7 @@
 #include "src/platform/macos/virtual_display/virtual_display.h"
 
 // platform includes
+#import <AppKit/AppKit.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
@@ -84,6 +85,7 @@ namespace platf::vdisplay {
     std::uint32_t previous_primary = 0;  ///< Primary display before the virtual one became primary.
     bool current_is_primary = false;  ///< Whether the virtual display is the primary one.
     bool current_hdr = false;  ///< Whether current_display was created with HDR headroom.
+    std::uint32_t logged_unnamed = 0;  ///< ID of the last nameless display logged, so the log does not repeat every pass. Protected by state_mutex.
     std::atomic<std::uint32_t> active_id {0};  ///< Lock-free copy of current_id, 0 when unavailable.
     std::atomic<std::uint32_t> generation {0};  ///< Changes each time a display is created or removed, to ignore late notices from an older one.
     std::atomic<status_e> current_status {status_e::unknown};  ///< Last known state of the virtual display feature.
@@ -122,6 +124,19 @@ namespace platf::vdisplay {
         return {};
       }
       return {ids, ids + count};
+    }
+
+    /**
+     * @brief Whether macOS has a screen for this display with an empty name: the placeholder shown when no display is on.
+     *        A display that NSScreen does not know yet is not one: a monitor just plugged in may not be there yet.
+     */
+    bool has_empty_name(std::uint32_t id) {
+      for (NSScreen *screen in [NSScreen screens]) {
+        if ([screen.deviceDescription[@"NSScreenNumber"] isEqualToNumber:[NSNumber numberWithUnsignedInt:id]]) {
+          return screen.localizedName.length == 0;
+        }
+      }
+      return false;
     }
 
     std::vector<CGDirectDisplayID> active_displays() {
@@ -622,7 +637,11 @@ namespace platf::vdisplay {
       std::vector<detail::display_info_t> displays;
       for (const auto id : online_displays()) {
         if (id != current_id) {
-          displays.push_back({id, CGDisplayIsBuiltin(id) != 0});
+          displays.push_back({id, CGDisplayIsBuiltin(id) != 0, has_empty_name(id)});
+          if (displays.back().unnamed && id != logged_unnamed) {
+            logged_unnamed = id;
+            BOOST_LOG(info) << "Display " << id << " has no name (vendor 0x" << std::hex << CGDisplayVendorNumber(id) << std::dec << ", model " << CGDisplayModelNumber(id) << ", " << CGDisplayPixelsWide(id) << "x" << CGDisplayPixelsHigh(id) << " px): macOS shows it when no other display is on. It does not count as a monitor";
+          }
         }
       }
       const bool real = detail::has_real_display(displays, lid);
@@ -839,6 +858,11 @@ namespace platf::vdisplay {
       if (f.client && !connected && power::lid() != power::lid_e::open) {
         f.grace_until = std::chrono::steady_clock::now() + lid_grace;
       }
+      if (connected && !f.client && power::lid() != power::lid_e::open) {
+        // A client connecting is user activity. With the displays off, macOS may show only a placeholder, and a virtual display created then may give no image.
+        BOOST_LOG(info) << "A client connected with the lid closed: turning the displays on";
+        power::wake_display();
+      }
       f.client = connected;
       evaluate_locked();
     }
@@ -971,7 +995,7 @@ namespace platf::vdisplay {
 
     bool has_real_display(const std::vector<display_info_t> &displays, power::lid_e lid) {
       return std::any_of(displays.begin(), displays.end(), [lid](const display_info_t &display) {
-        return !(lid == power::lid_e::closed && display.builtin);
+        return !(lid == power::lid_e::closed && display.builtin) && !display.unnamed;
       });
     }
 
