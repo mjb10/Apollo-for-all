@@ -4,6 +4,8 @@
 
 The goal for this repo is to support and make binaries for MacOS and Linux. The original repo only supports Windows.
 
+Why not fork Sunshine? Because Apollo has virtual desktop support, even in closed lid laptops. I want to extend this great feature.
+
 For the original repo see [Apollo](https://github.com/ClassicOldSong/Apollo)
 
 ---
@@ -217,6 +219,9 @@ To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is i
 ```bash
 scripts/macos_build.sh all
 ```
+
+## Issues
+You can open any issue here: [issues](https://github.com/mjb10/Apollo-for-all/issues)
 
 ## License
 
