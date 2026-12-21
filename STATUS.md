@@ -60,6 +60,20 @@ Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS 
 | F1. Firma con la versión | `tarea/f1` | Integrada en `dev/macos-pantalla-negra` | `scripts/macos_build.sh` agrega la versión al requisito designado. |
 | F2. Permisos borrados en cada firma nueva | `tarea/f2` | Integrada en `dev/macos-pantalla-negra` | `forget_stale` se llama en cada arranque. |
 | F3. Documentación de la firma por versión | `tarea/f3` | Integrada en `dev/macos-pantalla-negra` | `AGENTS.md`, `README.md`, `STATUS.md` y `CHANGELOG.md`. |
+| P1. Pedido del cargador en power | `tarea/p1` | Integrada en `dev/macos-pantalla-negra` | `power.mm` combina el pedido del stream con el del cargador. |
+| P2. Hilo del cargador | `tarea/p2` | Integrada en `dev/macos-pantalla-negra` | `standby.mm` revisa el cargador cada 250 ms. |
+| P3. Opción macos_stay_awake_on_charger | `tarea/p3` | Integrada en `dev/macos-pantalla-negra` | Configuración, web, locales y `docs/configuration.md`. |
+| P4. Documentación | `tarea/p4` | Integrada en `dev/macos-pantalla-negra` | `AGENTS.md`, `README.md`, `STATUS.md` y `CHANGELOG.md`. |
+
+## Despierta con el cargador, 2026-12-21
+
+**Estado: hecho, falta probarlo en la Mac real.**
+
+- Problema: con la tapa cerrada y sin stream, macOS duerme la MacBook a los 5 segundos ("Clamshell Sleep"). Dormida, no puede aceptar una conexión: Moonlight da timeout. Apollo solo la mantenía despierta durante un stream y hasta 5 minutos después (prueba del 2026-12-21).
+- Descartado: despertarla por red (Wake-on-LAN). En una MacBook con chip de Apple por Wi-Fi no es confiable.
+- Solución: opción `macos_stay_awake_on_charger` (activada por defecto; Configuración > Audio/Video). Con el cargador y Apollo abierto, la Mac no se duerme aunque la tapa esté cerrada y no haya stream; las pantallas se apagan igual. Con batería, cerrar la tapa la duerme como siempre. Solo en Macs con tapa.
+- Cómo: un hilo de Apollo (`src/platform/macos/standby.{h,mm}`) revisa cada 250 ms el cargador (`power::on_charger`) y llama a `power::stay_awake_on_charger`. En `power.mm`, ese pedido se combina con el del stream. Usa la marca del kernel, `pmset -a disablesleep` con la tapa cerrada y una aserción `PreventUserIdleSystemSleep` para la inactividad con la tapa abierta.
+- Al desenchufar el cargador sin stream, Apollo suelta el pedido y la Mac puede dormirse.
 
 ## Firma por versión, 2026-12-21
 
@@ -146,8 +160,9 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
    - Con la tapa cerrada, enchufar y desenchufar el cargador.
 6. Opcional (macOS, HDR): al retomar una sesión con otro pedido de HDR, volver a crear la pantalla virtual. Hoy hay que cerrar la app en Moonlight.
 7. Opcional (macOS, HDR): un ajuste para subir el nivel de blanco del contenido SDR en HDR, parecido al de Windows.
-8. **Prueba manual pendiente** (macOS, pantalla negra): con la tapa cerrada, desconectarse y esperar más de 5 minutos (Apollo quita la pantalla virtual). Después conectarse sin abrir la tapa: el stream tiene que mostrar el escritorio. El registro tiene que decir `A client connected with the lid closed: turning the displays on`, y `Display ... has no name` si aparece la pantalla de reemplazo.
+8. **Prueba manual pendiente** (macOS, pantalla negra): con la tapa cerrada, desconectarse y esperar más de 5 minutos (Apollo quita la pantalla virtual). Después conectarse sin abrir la tapa: el stream tiene que mostrar el escritorio. El registro tiene que decir `A client connected with the lid closed: turning the displays on`, y `Display ... has no name` si aparece la pantalla de reemplazo. Hacerla con el cargador enchufado.
 9. **Prueba manual pendiente** (macOS, firma por versión): instalar una versión nueva sobre la anterior y abrirla. El registro tiene que decir `Apollo has a new signature: forgetting the permissions given to the previous one`, y macOS tiene que pedir de nuevo los permisos.
+10. **Prueba manual pendiente** (macOS, con el cargador): con Apollo abierto, el cargador enchufado y sin stream, cerrar la tapa, esperar más de 5 minutos y conectarse desde Moonlight sin abrirla. Tiene que verse el escritorio. Con batería, cerrar la tapa tiene que dormir la Mac.
 
 ## Limitaciones conocidas
 
