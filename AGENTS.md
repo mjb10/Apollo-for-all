@@ -266,6 +266,7 @@ Otros puntos relacionados:
 Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_client_connected`, `refresh`, `create`, `remove`, `active_display`, `check`). Lo usa `src/process.cpp` dentro de `#ifdef __APPLE__` y `src/platform/macos/input.cpp`.
 
 - Regla de decisión en `detail::wants_virtual`: con la tapa abierta nunca se crea la pantalla virtual. Con la tapa cerrada, solo si no hay otro monitor. En una Mac sin tapa, solo si no hay ningún monitor.
+- Pantalla de reemplazo: con la Mac despierta, la tapa cerrada y ninguna pantalla encendida, macOS muestra una pantalla sin nombre (`NSScreen.localizedName` vacío) que no da imagen. No cuenta como monitor (`display_info_t::unnamed`). Una pantalla que `NSScreen` todavía no conoce sí cuenta, porque puede ser un monitor recién enchufado. Al conectarse un cliente con la tapa cerrada, Apollo enciende las pantallas (`power::wake_display()`).
 - La decide un hilo propio, no el stream. Así el escritorio real vuelve aunque el stream se trabe.
 - `active_display()` se publica cuando la pantalla está conectada y con su modo. La captura espera hasta 3 s a que ScreenCaptureKit la ofrezca.
 - macOS actualiza la lista de pantallas de un proceso solo si su hilo principal atiende eventos de AppKit. Si no, la segunda pantalla virtual no aparece en `CGGetOnlineDisplayList`, aunque otros procesos la vean. Por eso `mainThreadLoop` llama siempre a `platf::ui::process_events()`, y un programa de prueba tiene que hacer lo mismo.

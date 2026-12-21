@@ -55,6 +55,17 @@ Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS 
 | H7. Pantalla virtual HDR | `tarea/h7` | Integrada en master | Con HDR pedido, la pantalla virtual se crea con `transferFunction` = 1. |
 | H8. Documentación de la pantalla virtual HDR | `tarea/h8` | Integrada en master | `AGENTS.md`, `CHANGELOG.md`, `STATUS.md` y `README.md`. |
 | H9. Documentación de la versión 0.2.0 | `tarea/h9` | Integrada en master | Prueba real, notas y nombre del `.dmg` con la versión. |
+| N1. Pantalla sin nombre y encendido al conectar | `tarea/n1` | Integrada en `dev/macos-pantalla-negra` | La pantalla de reemplazo sin nombre no cuenta como monitor; las pantallas se encienden al conectarse un cliente con la tapa cerrada. |
+| N2. Documentación de la pantalla negra | `tarea/n2` | Integrada en `dev/macos-pantalla-negra` | `AGENTS.md`, `STATUS.md` y `CHANGELOG.md`. |
+
+## Pantalla negra con la tapa cerrada, 2026-12-21
+
+**Estado: hecho, falta probarlo en la Mac real.**
+
+- Causa: la Mac quedó despierta con la tapa cerrada y sin ninguna pantalla encendida, después de que Apollo quitó su pantalla virtual (5 minutos sin clientes). macOS mostró una pantalla de reemplazo (ID 24) que no es de Apollo, sin nombre (`NSScreen.localizedName` vacío), que no da imagen y no figuraba como dormida.
+- Al conectarse un cliente, Apollo la contó como monitor, no creó su pantalla virtual y el cliente vio negro. Abrir y cerrar la tapa lo arreglaba.
+- Corrección: una pantalla que macOS conoce pero con nombre vacío no cuenta como monitor (`display_info_t::unnamed`, `has_empty_name`). El registro lo dice una vez por pantalla: `Display <id> has no name (...)`.
+- Corrección: cuando un cliente se conecta con la tapa cerrada, Apollo enciende las pantallas (`power::wake_display()`), con el registro `A client connected with the lid closed: turning the displays on`. Una pantalla que `NSScreen` todavía no conoce sí cuenta, porque puede ser un monitor recién enchufado.
 
 ## HDR en macOS, 2026-12-20
 
@@ -124,6 +135,7 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
    - Con la tapa cerrada, enchufar y desenchufar el cargador.
 6. Opcional (macOS, HDR): al retomar una sesión con otro pedido de HDR, volver a crear la pantalla virtual. Hoy hay que cerrar la app en Moonlight.
 7. Opcional (macOS, HDR): un ajuste para subir el nivel de blanco del contenido SDR en HDR, parecido al de Windows.
+8. **Prueba manual pendiente** (macOS, pantalla negra): con la tapa cerrada, desconectarse y esperar más de 5 minutos (Apollo quita la pantalla virtual). Después conectarse sin abrir la tapa: el stream tiene que mostrar el escritorio. El registro tiene que decir `A client connected with the lid closed: turning the displays on`, y `Display ... has no name` si aparece la pantalla de reemplazo.
 
 ## Limitaciones conocidas
 
