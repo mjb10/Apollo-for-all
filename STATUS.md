@@ -55,19 +55,19 @@ Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS 
 | H7. Pantalla virtual HDR | `tarea/h7` | Integrada en master | Con HDR pedido, la pantalla virtual se crea con `transferFunction` = 1. |
 | H8. Documentación de la pantalla virtual HDR | `tarea/h8` | Integrada en master | `AGENTS.md`, `CHANGELOG.md`, `STATUS.md` y `README.md`. |
 | H9. Documentación de la versión 0.2.0 | `tarea/h9` | Integrada en master | Prueba real, notas y nombre del `.dmg` con la versión. |
-| N1. Pantalla sin nombre y encendido al conectar | `tarea/n1` | Integrada en `dev/macos-pantalla-negra` | La pantalla de reemplazo sin nombre no cuenta como monitor; las pantallas se encienden al conectarse un cliente con la tapa cerrada. |
-| N2. Documentación de la pantalla negra | `tarea/n2` | Integrada en `dev/macos-pantalla-negra` | `AGENTS.md`, `STATUS.md` y `CHANGELOG.md`. |
-| F1. Firma con la versión | `tarea/f1` | Integrada en `dev/macos-pantalla-negra` | `scripts/macos_build.sh` agrega la versión al requisito designado. |
-| F2. Permisos borrados en cada firma nueva | `tarea/f2` | Integrada en `dev/macos-pantalla-negra` | `forget_stale` se llama en cada arranque. |
-| F3. Documentación de la firma por versión | `tarea/f3` | Integrada en `dev/macos-pantalla-negra` | `AGENTS.md`, `README.md`, `STATUS.md` y `CHANGELOG.md`. |
-| P1. Pedido del cargador en power | `tarea/p1` | Integrada en `dev/macos-pantalla-negra` | `power.mm` combina el pedido del stream con el del cargador. |
-| P2. Hilo del cargador | `tarea/p2` | Integrada en `dev/macos-pantalla-negra` | `standby.mm` revisa el cargador cada 250 ms. |
-| P3. Opción macos_stay_awake_on_charger | `tarea/p3` | Integrada en `dev/macos-pantalla-negra` | Configuración, web, locales y `docs/configuration.md`. |
-| P4. Documentación | `tarea/p4` | Integrada en `dev/macos-pantalla-negra` | `AGENTS.md`, `README.md`, `STATUS.md` y `CHANGELOG.md`. |
+| N1. Pantalla sin nombre y encendido al conectar | `tarea/n1` | Integrada en master | La pantalla de reemplazo sin nombre no cuenta como monitor; las pantallas se encienden al conectarse un cliente con la tapa cerrada. |
+| N2. Documentación de la pantalla negra | `tarea/n2` | Integrada en master | `AGENTS.md`, `STATUS.md` y `CHANGELOG.md`. |
+| F1. Firma con la versión | `tarea/f1` | Integrada en master | `scripts/macos_build.sh` agrega la versión al requisito designado. |
+| F2. Permisos borrados en cada firma nueva | `tarea/f2` | Integrada en master | `forget_stale` se llama en cada arranque. |
+| F3. Documentación de la firma por versión | `tarea/f3` | Integrada en master | `AGENTS.md`, `README.md`, `STATUS.md` y `CHANGELOG.md`. |
+| P1. Pedido del cargador en power | `tarea/p1` | Integrada en master | `power.mm` combina el pedido del stream con el del cargador. |
+| P2. Hilo del cargador | `tarea/p2` | Integrada en master | `standby.mm` revisa el cargador cada 250 ms. |
+| P3. Opción macos_stay_awake_on_charger | `tarea/p3` | Integrada en master | Configuración, web, locales y `docs/configuration.md`. |
+| P4. Documentación | `tarea/p4` | Integrada en master | `AGENTS.md`, `README.md`, `STATUS.md` y `CHANGELOG.md`. |
 
 ## Despierta con el cargador, 2026-12-21
 
-**Estado: hecho, falta probarlo en la Mac real.**
+**Estado: publicado en la versión 0.2.2. Probado el 2026-12-21 en la Mac real:** con el cargador y sin stream, se cerró la tapa y la Mac siguió despierta. El cliente se conectó sin abrirla, Apollo creó la pantalla virtual y se vio el escritorio. Falta probar que, con batería, cerrar la tapa duerma la Mac.
 
 - Problema: con la tapa cerrada y sin stream, macOS duerme la MacBook a los 5 segundos ("Clamshell Sleep"). Dormida, no puede aceptar una conexión: Moonlight da timeout. Apollo solo la mantenía despierta durante un stream y hasta 5 minutos después (prueba del 2026-12-21).
 - Descartado: despertarla por red (Wake-on-LAN). En una MacBook con chip de Apple por Wi-Fi no es confiable.
@@ -77,7 +77,7 @@ Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS 
 
 ## Firma por versión, 2026-12-21
 
-**Estado: hecho, falta probarlo al actualizar en la Mac real.**
+**Estado: publicado en la versión 0.2.2. Probado el 2026-12-21:** al instalar la 0.2.2 sobre la 0.2.1, Apollo borró los permisos de la versión anterior, guardó la firma nueva y se reinició.
 
 - F1: `scripts/macos_build.sh` firma con el requisito designado `identifier "io.github.apollo-for-all.apollo" and certificate leaf = H"..." and info[CFBundleShortVersionString] = "<versión>"`. Falla si el requisito no nombra el certificado y la versión. Recompilar la misma versión conserva los permisos; una versión nueva los pide de nuevo. Sin certificado, la firma es ad-hoc.
 - F2: `permissions::forget_stale` se llama en cada arranque, antes de revisar el permiso de pantalla. Si la firma cambió respecto de la guardada en `~/.config/sunshine/macos_permissions`, corre `tccutil reset All io.github.apollo-for-all.apollo`, guarda la firma nueva y vuelve a ejecutar Apollo. Así también se borran los permisos de una versión anterior cuya firma no incluía la versión (hasta la 0.2.0).
@@ -85,7 +85,7 @@ Desarrollado en la rama `dev/macos-dmg` e integrado en `master`. Build de macOS 
 
 ## Pantalla negra con la tapa cerrada, 2026-12-21
 
-**Estado: hecho, falta probarlo en la Mac real.**
+**Estado: publicado en la versión 0.2.2.** Probado el 2026-12-21: con la tapa cerrada, el cliente se conectó, Apollo encendió las pantallas y creó la pantalla virtual. Falta reproducir el caso de la pantalla de reemplazo sin nombre (más de 5 minutos sin clientes).
 
 - Causa: la Mac quedó despierta con la tapa cerrada y sin ninguna pantalla encendida, después de que Apollo quitó su pantalla virtual (5 minutos sin clientes). macOS mostró una pantalla de reemplazo (ID 24) que no es de Apollo, sin nombre (`NSScreen.localizedName` vacío), que no da imagen y no figuraba como dormida.
 - Al conectarse un cliente, Apollo la contó como monitor, no creó su pantalla virtual y el cliente vio negro. Abrir y cerrar la tapa lo arreglaba.
@@ -161,8 +161,7 @@ El contenedor `apollo-dev` y su imagen `apollo-dev:base` se borraron al terminar
 6. Opcional (macOS, HDR): al retomar una sesión con otro pedido de HDR, volver a crear la pantalla virtual. Hoy hay que cerrar la app en Moonlight.
 7. Opcional (macOS, HDR): un ajuste para subir el nivel de blanco del contenido SDR en HDR, parecido al de Windows.
 8. **Prueba manual pendiente** (macOS, pantalla negra): con la tapa cerrada, desconectarse y esperar más de 5 minutos (Apollo quita la pantalla virtual). Después conectarse sin abrir la tapa: el stream tiene que mostrar el escritorio. El registro tiene que decir `A client connected with the lid closed: turning the displays on`, y `Display ... has no name` si aparece la pantalla de reemplazo. Hacerla con el cargador enchufado.
-9. **Prueba manual pendiente** (macOS, firma por versión): instalar una versión nueva sobre la anterior y abrirla. El registro tiene que decir `Apollo has a new signature: forgetting the permissions given to the previous one`, y macOS tiene que pedir de nuevo los permisos.
-10. **Prueba manual pendiente** (macOS, con el cargador): con Apollo abierto, el cargador enchufado y sin stream, cerrar la tapa, esperar más de 5 minutos y conectarse desde Moonlight sin abrirla. Tiene que verse el escritorio. Con batería, cerrar la tapa tiene que dormir la Mac.
+9. **Prueba manual pendiente** (macOS, con batería): con la tapa cerrada y sin stream, desenchufar el cargador. La Mac tiene que dormirse.
 
 ## Limitaciones conocidas
 
