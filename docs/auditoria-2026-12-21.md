@@ -12,8 +12,9 @@ Apollo-for-all es un fork de Apollo/Sunshine, un programa que transmite juegos y
 
 ## Estado de los arreglos
 
-- 1, 2 y 3: en curso.
-- 4 a 19: pendientes.
+- 1, 2 y 3: corregidos el 2026-12-21, con tests nuevos: `VdisplayKms.RunHelperKeepsItsChildFromTheReaper`, `VdisplayState.CleanupStaleKeepsOutputsThatFailToDetach` y `VdisplayState.RemoveKeepsOutputThatFailsToDetach`. Probado en Linux, en el contenedor `apollo-dev`: fallan los mismos 33 tests heredados que antes, y los tests nuevos fallan si se quitan los arreglos. El 3 se probó también con `dash` y con `bash` en modo POSIX (como el `/bin/sh` de NixOS). El arreglo 1 también cambia `src/platform/macos/permissions.mm`, que todavía no se compiló en una Mac.
+- 13: resuelto junto con el 2 (los dos tests de `VdisplayState`).
+- 4 a 12 y 14 a 19: pendientes.
 
 ## Arreglar sí o sí
 
