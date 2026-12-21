@@ -137,6 +137,29 @@ TEST(PowerTest, HasGraphicsWithoutBit) {
 }
 
 /**
+ * @brief keep_lid_awake is true when either the stream or the charger asks for it.
+ */
+TEST(PowerTest, KeepLidAwakeIfEitherAsks) {
+  EXPECT_FALSE(detail::keep_lid_awake(false, false));
+  EXPECT_TRUE(detail::keep_lid_awake(true, false));
+  EXPECT_TRUE(detail::keep_lid_awake(false, true));
+  EXPECT_TRUE(detail::keep_lid_awake(true, true));
+}
+
+/**
+ * @brief keep_blocked is true with the stream asking whatever the lid state; with only the charger asking, only with the lid closed.
+ */
+TEST(PowerTest, KeepBlockedOnChargerOnlyWithTheLidClosed) {
+  EXPECT_TRUE(detail::keep_blocked(true, false, power::lid_e::open));
+  EXPECT_TRUE(detail::keep_blocked(true, false, power::lid_e::closed));
+  EXPECT_TRUE(detail::keep_blocked(true, false, power::lid_e::none));
+  EXPECT_TRUE(detail::keep_blocked(false, true, power::lid_e::closed));
+  EXPECT_FALSE(detail::keep_blocked(false, true, power::lid_e::open));
+  EXPECT_FALSE(detail::keep_blocked(false, true, power::lid_e::none));
+  EXPECT_FALSE(detail::keep_blocked(false, false, power::lid_e::closed));
+}
+
+/**
  * @brief lid reports the same state on two consecutive reads.
  */
 TEST(PowerTest, LidIsStableBetweenReads) {
