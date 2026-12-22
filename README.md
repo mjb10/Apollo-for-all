@@ -217,7 +217,7 @@ HDR: turn it on in Moonlight's video settings. To switch HDR on or off, quit the
 To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is installed outside the repo), set the version and run:
 
 ```bash
-BUILD_VERSION=0.2.5 scripts/macos_build.sh all
+BUILD_VERSION=0.2.4 scripts/macos_build.sh all
 ```
 
 ## Issues
