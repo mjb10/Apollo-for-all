@@ -73,7 +73,8 @@ cd targets/x86_64-linux/lib && rm -f libcublas* libcufft* libcurand* libcusolver
 mkdir -p /opt/apollo-tools
 ln -sfn /work/apollo/scripts/apollo-dev-build.sh /opt/apollo-tools/build.sh
 
-# 6. Build and AppImage
+# 6. Build and AppImage (package needs BUILD_VERSION, also set for cmake and build)
+export BUILD_VERSION=<version>
 /opt/apollo-tools/build.sh libva
 /opt/apollo-tools/build.sh cmake     # the validation fails (dead URL in metainfo.xml); the configure works
 /opt/apollo-tools/build.sh build
@@ -128,7 +129,7 @@ linuxdeploy is never run as an AppImage: the host (NixOS) registers AppImages in
 
 The script pins the version and the SHA-256 of everything it downloads (libva 2.24.1, linuxdeploy `1-alpha-20251107-1` and linuxdeploy-plugin-gtk at commit `7a3fbc31`) and checks them before use. A download goes to `<file>.tmp` and is renamed only after the check. To update one of them, change its URL and its hash together.
 
-For a versioned AppImage, set `BUILD_VERSION` (for example `BUILD_VERSION=0.2.4`) when running the `cmake`, `build` and `package` steps. Without it, the version is 0.0.0. When publishing, rename the output to `Apollo-Linux-x86_64-<version>.AppImage`.
+`package` needs `BUILD_VERSION` (for example `BUILD_VERSION=0.2.5`). Set it also for the `cmake` and `build` steps, because the version goes into the binary at the `cmake` step. `package` stops if `BUILD_VERSION` is empty or if `build/sunshine` points to another version. When publishing, rename the output to `Apollo-Linux-x86_64-<version>.AppImage`.
 
 ## macOS build (.dmg)
 
@@ -277,6 +278,7 @@ Code in `src/platform/linux/virtual_display/`:
 Other related points:
 
 - Capture accepts an output name (for example `HDMI-A-1`) besides the numeric index (wlgrab, kmsgrab, x11grab and `video.cpp`; the rule is `platf::is_output_name` in `src/platform/linux/misc.h`). An unknown name fails instead of falling back to another output, so the encoder probe picks one that can capture that GPU.
+- If the display cannot be opened again for 20 s during a stream, the stream ends instead of leaving the client with a frozen image, like on macOS (`reinit_deadline` in `src/video.cpp`, inside `#ifdef __linux__`).
 - Configuration option `linux_virtual_display` (on by default): it is detected automatically and used on each stream. It can be turned off in Settings > Audio/Video.
 - The AppImage `--install` installs the helper in `/usr/local/libexec/apollo/` and a sudoers rule in `/etc/sudoers.d/apollo-vdisplay`. On NixOS it prints the `security.sudo.extraRules` snippet.
 
