@@ -7,6 +7,9 @@
 #include <src/globals.h>
 #include <src/logging.h>
 #include <src/platform/common.h>
+#ifdef __APPLE__
+  #include <CoreGraphics/CoreGraphics.h>
+#endif
 
 // XFail/XPass pattern implementation (similar to pytest)
 namespace test_utils {
@@ -128,6 +131,12 @@ namespace test_utils {
 
 struct PlatformTestSuite: testing::Test {
   static void SetUpTestSuite() {
+#ifdef __APPLE__
+    // Without the permission, platf::init() fails and opens the system permission dialog.
+    if (!CGPreflightScreenCaptureAccess()) {
+      GTEST_SKIP() << "No screen recording permission";
+    }
+#endif
     ASSERT_FALSE(platf_deinit);
     BOOST_LOG(tests) << "Setting up platform test suite";
     platf_deinit = platf::init();
@@ -135,7 +144,6 @@ struct PlatformTestSuite: testing::Test {
   }
 
   static void TearDownTestSuite() {
-    ASSERT_TRUE(platf_deinit);
     platf_deinit = {};
     BOOST_LOG(tests) << "Tore down platform test suite";
   }
