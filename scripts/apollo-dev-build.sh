@@ -21,13 +21,26 @@ need_pkg() {
   apt-get update -qq && apt-get install -y "${missing[@]}" >/dev/null
 }
 
+# Download a pinned file and check its sha256. A partial or changed download never gets the final name,
+# and a file already there is used only if its sha256 matches.
+fetch() {
+  local file=$1 url=$2 sha256=$3
+  if ! echo "$sha256  $file" | sha256sum -c --status - 2>/dev/null; then
+    rm -f "$file" "$file.tmp"
+    wget -q -O "$file.tmp" "$url" || { rm -f "$file.tmp"; return 1; }
+    echo "$sha256  $file.tmp" | sha256sum -c --quiet - || { rm -f "$file.tmp"; return 1; }
+    mv "$file.tmp" "$file"
+  fi
+}
+
 case "${1:-}" in
   libva)
     # AppImage needs a recent libva (DRM + X11 backends: the prebuilt FFmpeg links libva-x11), like the upstream AppImage CI.
     LIBVA_VERSION=2.24.1
     need_pkg libx11-xcb-dev libxcb-dri3-dev
     mkdir -p /opt/src/libva && cd /opt/src/libva
-    [ -f libva-$LIBVA_VERSION.tar.bz2 ] || wget -q https://github.com/intel/libva/releases/download/$LIBVA_VERSION/libva-$LIBVA_VERSION.tar.bz2
+    fetch libva-$LIBVA_VERSION.tar.bz2 https://github.com/intel/libva/releases/download/$LIBVA_VERSION/libva-$LIBVA_VERSION.tar.bz2 \
+      eec6050b52876f229bd35e9df17cd31a06785e18e6f7990c445b584628483d67
     rm -rf libva-$LIBVA_VERSION && tar -xjf libva-$LIBVA_VERSION.tar.bz2 && cd libva-$LIBVA_VERSION
     ./configure --prefix=/usr --libdir=/usr/lib/x86_64-linux-gnu --enable-drm --enable-x11 --disable-glx --disable-wayland >/dev/null
     make -j"$(nproc)" >/dev/null && make install >/dev/null
@@ -58,8 +71,10 @@ case "${1:-}" in
     cp -f ../packaging/linux/AppImage/AppRun ./AppDir/
     chmod +x ./AppDir/AppRun
     need_pkg libgtk-3-dev librsvg2-dev
-    [ -f linuxdeploy-x86_64.AppImage ] || wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-    [ -f linuxdeploy-plugin-gtk.sh ] || wget -q https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh
+    fetch linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage \
+      c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
+    fetch linuxdeploy-plugin-gtk.sh https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/7a3fbc31a9e5075073ff8790f26effbac5f84453/linuxdeploy-plugin-gtk.sh \
+      b0f4cbc684a0103a9651f0955b635eaea0096b3a66c0f5a2c2aa337960375171
     chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-gtk.sh
     cp -f ../apollo.svg ./sunshine.svg   # the AppImage .desktop says Icon=sunshine
     need_pkg librsvg2-bin
@@ -67,11 +82,9 @@ case "${1:-}" in
     export DEPLOY_GTK_VERSION=3 PATH="$PWD:$PATH"
     # The host registers AppImages in binfmt_misc (NixOS), and that interpreter does not exist in the
     # container, so never execute an AppImage here: extract linuxdeploy's squashfs and run its AppRun.
-    if [ ! -x linuxdeploy-root/AppRun ]; then
-      need_pkg squashfs-tools
-      off=$(python3 -c "import struct;d=open('linuxdeploy-x86_64.AppImage','rb').read(64);o=struct.unpack_from('<Q',d,0x28)[0];e,n=struct.unpack_from('<HH',d,0x3A);print(o+e*n)")
-      rm -rf linuxdeploy-root && unsquashfs -q -o "$off" -d linuxdeploy-root linuxdeploy-x86_64.AppImage >/dev/null
-    fi
+    need_pkg squashfs-tools
+    off=$(python3 -c "import struct;d=open('linuxdeploy-x86_64.AppImage','rb').read(64);o=struct.unpack_from('<Q',d,0x28)[0];e,n=struct.unpack_from('<HH',d,0x3A);print(o+e*n)")
+    rm -rf linuxdeploy-root && unsquashfs -q -o "$off" -d linuxdeploy-root linuxdeploy-x86_64.AppImage >/dev/null
     ./linuxdeploy-root/AppRun --appdir ./AppDir --plugin gtk \
       --executable ./sunshine --icon-file ./sunshine.png \
       --desktop-file ./dev.lizardbyte.app.Sunshine.desktop --output appimage
