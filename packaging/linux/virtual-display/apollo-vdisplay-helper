@@ -139,6 +139,15 @@ cmd_check() {
 cmd_attach() {
   local card=$1 connector=$2 edid=$3
   local name="$card-$connector"
+  # Same rule as pick_free_connector in kms_connector.cpp: never an internal or special connector, never a monitor in use
+  case "${connector%-*}" in
+    eDP | LVDS | DSI | DPI | Writeback | Virtual | Unknown | SPI | USB | TV | SVIDEO | Composite | Component | 9PinDIN)
+      die 64 "refusing internal or special connector: $name"
+      ;;
+  esac
+  if [ "$(head -n 1 "$SYSFS_ROOT/$name/status")" = connected ]; then
+    die 64 "connector in use: $name"
+  fi
   ensure_debugfs
   find_edid_override "$card" "$connector"
   if [ "$edid" != none ]; then
