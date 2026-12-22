@@ -18,6 +18,7 @@
 #include "src/input.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/platform/macos/key_event.h"
 #include "src/platform/macos/virtual_display/virtual_display.h"
 #include "src/utility.h"
 
@@ -38,8 +39,7 @@ namespace platf {
     CGEventSourceRef source {};
 
     // keyboard related stuff
-    CGEventRef kb_event {};
-    CGEventFlags kb_flags {};
+    CGEventFlags kb_flags {};  // modifiers that are held
 
     // mouse related stuff
     CGEventRef mouse_event {};  // mouse event source
@@ -257,43 +257,14 @@ const KeyCodeMap kKeyCodesMap[] = {
       return;
     }
 
-    auto macos_input = ((macos_input_t *) input.get());
-    auto event = macos_input->kb_event;
-
-    if (key == kVK_Shift || key == kVK_RightShift ||
-        key == kVK_Command || key == kVK_RightCommand ||
-        key == kVK_Option || key == kVK_RightOption ||
-        key == kVK_Control || key == kVK_RightControl) {
-      CGEventFlags mask;
-
-      switch (key) {
-        case kVK_Shift:
-        case kVK_RightShift:
-          mask = kCGEventFlagMaskShift;
-          break;
-        case kVK_Command:
-        case kVK_RightCommand:
-          mask = kCGEventFlagMaskCommand;
-          break;
-        case kVK_Option:
-        case kVK_RightOption:
-          mask = kCGEventFlagMaskAlternate;
-          break;
-        case kVK_Control:
-        case kVK_RightControl:
-          mask = kCGEventFlagMaskControl;
-          break;
-      }
-
-      macos_input->kb_flags = release ? macos_input->kb_flags & ~mask : macos_input->kb_flags | mask;
-      CGEventSetType(event, kCGEventFlagsChanged);
-      CGEventSetFlags(event, macos_input->kb_flags);
-    } else {
-      CGEventSetIntegerValueField(event, kCGKeyboardEventKeycode, key);
-      CGEventSetType(event, release ? kCGEventKeyUp : kCGEventKeyDown);
+    const auto macos_input = static_cast<macos_input_t *>(input.get());
+    const auto event = create_key_event(macos_input->source, key, release, macos_input->kb_flags);
+    if (!event) {
+      return;
     }
 
     CGEventPost(kCGHIDEventTap, event);
+    CFRelease(event);
   }
 
   void unicode(input_t &input, char *utf8, int size) {
@@ -409,6 +380,8 @@ const KeyCodeMap kKeyCodesMap[] = {
     CGEventSetDoubleValueField(event, kCGMouseEventDeltaX, deltaX);
     CGEventSetDoubleValueField(event, kCGMouseEventDeltaY, deltaY);
 
+    // Without this, Shift+click and Command+click act as plain clicks
+    CGEventSetFlags(event, macos_input->kb_flags);
     CGEventPost(kCGHIDEventTap, event);
     // For why this is here, see:
     // https://stackoverflow.com/questions/15194409/simulated-mouseevent-not-working-properly-osx
@@ -587,7 +560,6 @@ const KeyCodeMap kKeyCodesMap[] = {
 
     macos_input->source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
 
-    macos_input->kb_event = CGEventCreate(macos_input->source);
     macos_input->kb_flags = 0;
 
     macos_input->mouse_event = CGEventCreate(macos_input->source);
@@ -604,7 +576,6 @@ const KeyCodeMap kKeyCodesMap[] = {
     const auto *input = static_cast<macos_input_t *>(p);
 
     CFRelease(input->source);
-    CFRelease(input->kb_event);
     CFRelease(input->mouse_event);
 
     delete input;
