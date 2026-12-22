@@ -140,14 +140,16 @@ scripts/macos_build.sh env         # micromamba + conda-forge environment + mini
 scripts/macos_build.sh submodules
 scripts/macos_build.sh cmake
 scripts/macos_build.sh build
-scripts/macos_build.sh package     # signed Apollo.app and bins/Apollo-macos-arm64.dmg
-scripts/macos_build.sh all         # the five steps in order (does not include `cert`)
+scripts/macos_build.sh package     # signed Apollo.app and bins/Apollo-macos-arm64.dmg (needs BUILD_VERSION)
+scripts/macos_build.sh all         # the five steps in order (does not include `cert`; needs BUILD_VERSION)
 scripts/macos_build.sh test        # builds and runs the tests; accepts a GoogleTest filter
 ```
 
 `cert` is not part of `all`. It is run once before `package`.
 
 Variables: `APOLLO_CACHE_DIR` (default `<repo>/.cache`), `APOLLO_OUT_DIR` (default `<repo>/bins`) and `APOLLO_SIGN_DIR` (default `~/Library/Application Support/Apollo-for-all/signing`). To build from a clone (for example `.tasks/build-macos`), pass `APOLLO_CACHE_DIR=<main repo>/.cache`, so the environment is reused.
+
+The script pins the version and the SHA-256 of micromamba and miniupnpc and checks them before use, like the Linux one. To update one of them, change its version and its hash together. The conda-forge packages are not pinned.
 
 | Path | What it is |
 |---|---|
@@ -184,7 +186,7 @@ Screen capture on macOS:
 - Uses ScreenCaptureKit (`src/platform/macos/sc_capture.{h,mm}`), adapted from Sunshine (#5511, #6160, #6214). Keep it similar, so future fixes can be brought in.
 - `AVCaptureScreenInput` was removed: it needs an OpenGL context, which macOS did not provide for a virtual display with the lid closed, and it does not show the cursor again after an app hides it (LizardByte/Sunshine#3433).
 - With a still screen no frames arrive. `capture()` repeats the last one every 16 ms.
-- Every wait on macOS has a limit. If the capture fails for 20 s in a row, the stream ends (`capture_retry.h`).
+- Every wait on macOS has a limit. If the capture fails for 20 s in a row, the stream ends (`capture_retry.h`). A capture must work for 5 s before its earlier failures are forgotten.
 - On macOS, capture and encoding run on the same thread (`encode_run_sync` in `src/video.cpp`).
 - Without the Screen Recording permission, Apollo starts with "Unable to find display or encoder during startup" and the client gets error 503. If the app shows as enabled and it still fails, the permission was tied to another signature: `tccutil reset All io.github.apollo-for-all.apollo` and grant it again. Apollo already does this reset by itself when the signature changes (see "Permissions on macOS").
 
@@ -204,7 +206,7 @@ Screen capture on macOS:
 ## HDR on macOS
 
 - When HDR is used: the client asks for it (`dynamicRange`), macOS is 15 or later, and the display being streamed supports HDR (its `maximumPotentialExtendedDynamicRangeColorComponentValue` is greater than 1). If this is not met, the stream stays in SDR. The display of a MacBook Pro with an XDR display supports it.
-- Capture: ScreenCaptureKit with `captureDynamicRange = SCCaptureDynamicRangeHDRCanonicalDisplay` and color space `kCGColorSpaceITUR_2100_PQ` (`hdr` property of `SCCapture`). If macOS rejects HDR, the capture goes back to SDR by itself.
+- Capture: ScreenCaptureKit with `captureDynamicRange = SCCaptureDynamicRangeHDRCanonicalDisplay` and color space `kCGColorSpaceITUR_2100_PQ` (`hdr` property of `SCCapture`). If macOS rejects HDR, the capture goes back to SDR by itself. Apollo then opens the display again as SDR, so the encoder and the client leave HDR too, until the stream ends.
 - Conversion: if the frame is not 10-bit 4:2:0 with BT.2020 primaries, PQ transfer and BT.2020 matrix, `hdr::converter_t` converts it on the GPU with `VTPixelTransferSession`. If the conversion fails, the original frame is sent. The log shows once which format macOS delivers ("HDR capture delivers ...").
 - Metadata (`get_hdr_metadata`): BT.2020 primaries and D65 white, as on Windows; maximum brightness 1000 nits, minimum 0.005 nits and 1000 nits full-screen. The content values (MaxCLL and MaxFALL) are set to 0.
 - FFmpeg (`hevc_videotoolbox`) does not write the mastering display or content light level metadata into the video; the client receives them anyway through the control channel.
@@ -273,11 +275,12 @@ Other related points:
 
 ## Virtual display on macOS
 
-Code in `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_client_connected`, `refresh`, `create`, `remove`, `active_display`, `check`). Used by `src/process.cpp` inside `#ifdef __APPLE__` and `src/platform/macos/input.cpp`.
+Code in `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_client_connected`, `refresh`, `active_display`, `check`). Used by `src/process.cpp` inside `#ifdef __APPLE__` and `src/platform/macos/input.cpp`.
 
 - Decision rule in `detail::wants_virtual`: with the lid open, the virtual display is never created. With the lid closed, only if there is no other monitor. On a Mac without a lid, only if there is no monitor at all.
 - Replacement display: with the Mac awake, the lid closed and no display on, macOS shows an unnamed display (empty `NSScreen.localizedName`) that shows no image. It does not count as a monitor (`display_info_t::unnamed`). A display that `NSScreen` does not know yet does count, because it may be a monitor just plugged in. When a client connects with the lid closed, Apollo turns the displays on (`power::wake_display()`).
 - A dedicated thread decides this, not the stream. That way the real desktop comes back even if the stream hangs.
+- At least 10 s pass between two attempts to create it (`create_retry`), unless Apollo itself removed it. Otherwise, a display that macOS removes right away would be created in a loop.
 - `active_display()` is published when the display is connected and has its mode. Capture waits up to 3 s for ScreenCaptureKit to offer it.
 - macOS updates a process's display list only if its main thread handles AppKit events. Otherwise, the second virtual display does not appear in `CGGetOnlineDisplayList`, even though other processes see it. That is why `mainThreadLoop` always calls `platf::ui::process_events()`, and a test program must do the same.
 - The order when removing it matters: first remove the display, then release the no-sleep request.
@@ -289,7 +292,7 @@ Code in `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_client
 - Layout changes use `kCGConfigureForAppOnly`, so macOS undoes them if Apollo exits.
 - The display belongs to the process, so no state file is needed.
 - Unit tests cover only the pure functions, because creating a display changes the desktop of whoever runs them.
-- After applying a mode it must be verified: macOS may pick another one (with 3840x2160 non-Retina it picked 1920x1080). So `create` checks the pixels and, if they do not match, picks the mode explicitly.
+- After applying a mode it must be verified: macOS may pick another one (with 3840x2160 non-Retina it picked 1920x1080). So `create_locked` checks the pixels and, if they do not match, picks the mode explicitly.
 - `CGDisplayIsOnline` returns -1, not 0, for an ID that does not exist. To know whether a display is still there, check `CGGetOnlineDisplayList`.
 - For real tests with a standalone app that needs the Screen Recording permission, put it in `.cache/` and not in `/tmp`: macOS does not recognize apps in temporary folders and System Settings cannot save the permission for them. These test apps are signed ad-hoc: rebuilding them changes the signature, and the permission must be granted again.
 - Tests with a standalone app opened with `open` cannot write to files created earlier from the terminal: delete them first.

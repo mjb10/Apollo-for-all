@@ -214,10 +214,10 @@ Limitations: no gamepad support. HDR needs macOS 15 or later and a display that 
 
 HDR: turn it on in Moonlight's video settings. To switch HDR on or off, quit the app in Moonlight and start it again (open the lid first). The desktop looks darker in HDR than in SDR; that is normal, and the brightness is set on the client's display.
 
-To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is installed outside the repo):
+To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is installed outside the repo), set the version and run:
 
 ```bash
-scripts/macos_build.sh all
+BUILD_VERSION=0.2.5 scripts/macos_build.sh all
 ```
 
 ## Issues
