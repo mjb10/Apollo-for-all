@@ -8,6 +8,11 @@
 #include <src/config.h>
 #include <src/nvhttp.h>
 
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <unistd.h>
+
 using namespace nvhttp;
 
 struct pairing_input {
@@ -116,14 +121,33 @@ TEST_P(PairingTest, Run) {
   input.session->serverchallenge = input.override_server_challenge;
 
   // phase 4
+  // Let pairing save its state, but to a temporary file, so the test can read the certificate it stored
+  const auto input_client_cert = input.session->client.cert;  // clientpairingsecret moves it
+  const auto state_file = std::filesystem::temp_directory_path() / ("apollo-pairing-test-" + std::to_string(::getpid()) + ".json");
+  const auto previous_state_file = config::nvhttp.file_state;
+  config::nvhttp.file_state = state_file.string();
+  config::sunshine.flags[config::flag::FRESH_STATE] = false;
   const auto paired_clients_before = get_all_clients().size();
   clientpairingsecret(*input.session, tree, input.client_pairing_secret);
+  config::sunshine.flags[config::flag::FRESH_STATE] = true;
+  config::nvhttp.file_state = previous_state_file;
+
+  bool cert_stored = false;
+  if (std::ifstream in(state_file); in) {
+    const auto state = nlohmann::json::parse(in);
+    for (const auto &device : state.at("root").at("named_devices")) {
+      cert_stored = cert_stored || device.value("cert", std::string {}) == input_client_cert;
+    }
+  }
+  std::error_code ec;
+  std::filesystem::remove(state_file, ec);
+
   ASSERT_EQ(tree.get<int>("root.paired") == 1, expected.phase_4_success);
 
-  // Check that a new paired client was stored. Apollo keeps the paired client itself (see nvhttp::clientpairingsecret);
-  // no certificate queue to inspect.
+  // Check that the new paired client was stored, with the certificate it sent
   if (expected.phase_4_success) {
     ASSERT_EQ(get_all_clients().size(), paired_clients_before + 1);
+    EXPECT_TRUE(cert_stored) << "the paired client must be saved with its own certificate";
   }
 }
 
