@@ -1465,7 +1465,8 @@ namespace video {
         BOOST_LOG(debug) << "Frame "sv << frame_nr << ": IDR Keyframe (AV_FRAME_FLAG_KEY)"sv;
       }
 
-      if ((frame->flags & AV_FRAME_FLAG_KEY) && !(av_packet->flags & AV_PKT_FLAG_KEY)) {
+      // The packet may belong to an earlier frame: only the packet of this frame tells whether the request was honored
+      if ((frame->flags & AV_FRAME_FLAG_KEY) && av_packet->pts == frame_nr && !(av_packet->flags & AV_PKT_FLAG_KEY)) {
         BOOST_LOG(error) << "Encoder did not produce IDR frame when requested!"sv;
       }
 
