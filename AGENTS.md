@@ -23,7 +23,7 @@ All project files are written in English: code, comments, messages, documentatio
 
 - **All** development, builds and tests are done **only inside the Docker container `apollo-dev`**.
 - **Nothing is installed or compiled on the host.**
-- The image `apollo-dev:base` (a single layer, about 6.6 GB, based on `ubuntu:22.04`) was deleted when the virtual display work ended (2026-12-18). To work again, recreate the container from scratch (see "Recreate the container from scratch").
+- The container `apollo-dev` is kept between versions: do not delete it at the end of a task. It was created again on 2026-12-22, directly from `ubuntu:22.04` (the flattened image `apollo-dev:base` no longer exists). If it is missing, recreate it from scratch (see "Recreate the container from scratch").
 
 **Exception: macOS.** A macOS binary cannot be built in Docker, because containers are Linux. The macOS build runs on the host with `scripts/macos_build.sh`, which does not install anything outside the repo: all dependencies go in `.cache/` (see "macOS build (.dmg)"). The only exception is the signing certificate: it is created once and lives outside the repo.
 

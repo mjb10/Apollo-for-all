@@ -179,7 +179,7 @@ Also changed: `MouseHIDTest` was removed (it was always skipped on Windows and L
 
 ## Development container
 
-The `apollo-dev` container and its `apollo-dev:base` image were deleted when the work finished (2026-12-18). To build again, recreate it from scratch: see `AGENTS.md`, section "Recreate the container from scratch".
+The `apollo-dev` container was created again on 2026-12-22, from `ubuntu:22.04`, and is kept for the next Linux versions: do not delete it at the end of a task. If it is missing, recreate it from scratch: see `AGENTS.md`, section "Recreate the container from scratch".
 
 ## Pending work
 
