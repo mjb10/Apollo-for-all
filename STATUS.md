@@ -171,6 +171,7 @@ The `apollo-dev` container and its `apollo-dev:base` image were deleted when the
 8. **Manual test pending** (macOS, black screen): with the lid closed, disconnect and wait more than 5 minutes (Apollo removes the virtual display). Then connect without opening the lid: the stream must show the desktop. The log must say `A client connected with the lid closed: turning the displays on`, and `Display ... has no name` if the replacement display appears. Do it with the charger plugged in.
 9. **Manual test pending** (macOS, on battery): with the lid closed and no stream, unplug the charger. The Mac must go to sleep.
 10. **Manual test pending** (macOS, version 0.2.4): an HDR stream, with the lid open and closed. SDR with system audio was tested on 2026-12-22. Optional: a stream with a microphone in `audio_sink` (audit finding 19). A rejected HDR capture and a virtual display removed by macOS (findings 4 and 5) cannot be forced; if they happen, the log says `macOS rejected the HDR capture` or repeats `No real display to stream: using a virtual one` at most every 10 s.
+11. **Keyboard: Shift and the Windows key**: in progress, macOS on the Mac and Linux on the other computer. The tracking is in `docs/keyboard-2026-12-22.md`.
 
 ## Known limitations
 
