@@ -52,7 +52,7 @@ protected:
       std::regex(R"DELIM(bool_f\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
       std::regex(R"DELIM((?:double_f|double_between_f)\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
       std::regex(R"DELIM(generic_f\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
-      std::regex(R"DELIM(list_prep_cmd_f\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
+      std::regex(R"DELIM((?:list_prep_cmd_f|list_server_cmd_f)\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
       std::regex(R"DELIM(map_int_int_f\s*\(\s*vars\s*,\s*"([^"]+)")DELIM")
     };
 
@@ -378,7 +378,9 @@ protected:
       missingFromFiles.push_back(std::format("configuration.md missing: {}", option));
     }
 
-    if (!jsonOptions.contains(option)) {
+    // Some labels depend on the platform, see platform-i18n.js. The keybindings are not in the UI yet.
+    const bool hasLabel = jsonOptions.contains(option) || (jsonOptions.contains(option + "_windows") && jsonOptions.contains(option + "_unix"));
+    if (!hasLabel && option != "keybindings") {
       missingFromFiles.push_back(std::format("en.json missing: {}", option));
     }
   }
