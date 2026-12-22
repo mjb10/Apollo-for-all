@@ -1391,6 +1391,10 @@ namespace video {
               std::this_thread::sleep_for(20ms);
             }
 
+#ifdef __linux__
+            // Like macOS: if the display cannot be opened again for 20 s, end the stream instead of leaving the client frozen
+            const auto reinit_deadline = std::chrono::steady_clock::now() + 20s;
+#endif
             while (capture_ctx_queue->running()) {
               // Release the display before reenumerating displays, since some capture backends
               // only support a single display session per device/application.
@@ -1410,6 +1414,12 @@ namespace video {
                 proc::proc.display_name = display_names[display_p];
                 break;
               }
+#ifdef __linux__
+              if (std::chrono::steady_clock::now() >= reinit_deadline) {
+                BOOST_LOG(error) << "Could not open the display again for 20 s: ending the stream"sv;
+                break;
+              }
+#endif
             }
             if (!disp) {
               return;
