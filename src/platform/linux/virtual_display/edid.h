@@ -4,7 +4,9 @@
  *
  * Pure C++ (standard library only): no Boost, no logging, no I/O.
  * The generated EDID describes a monitor whose preferred mode is exactly the
- * resolution/refresh rate requested by the streaming client.
+ * resolution/refresh rate requested by the streaming client, as long as its pixel
+ * clock fits in a detailed timing (dtd_max_pixel_clock_khz). Above that limit the
+ * refresh rate is lowered until it fits (for example 3840x2160 at 120 Hz).
  */
 #pragma once
 
@@ -13,6 +15,11 @@
 #include <vector>
 
 namespace platf::vdisplay::edid {
+
+  /**
+   * @brief Highest pixel clock a detailed timing descriptor can carry: 65535 units of 10 kHz.
+   */
+  constexpr std::uint32_t dtd_max_pixel_clock_khz = 655350;
 
   /**
    * @brief One video timing, as stored in an EDID Detailed Timing Descriptor.
