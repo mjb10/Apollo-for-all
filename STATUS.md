@@ -67,11 +67,11 @@ Developed on branch `dev/macos-dmg` and merged into `master`. Isolated arm64 mac
 
 ## Audit fixes on macOS, 2026-12-22
 
-**Status: merged into `staging`, version 0.2.4 (`.dmg` not published yet).** Findings 4, 5, 6, 7, 10, 14, 15, 17, 18, 19 and the macOS part of 11 of `docs/audit-2026-12-21.md`, where each one has its commit.
+**Status: merged into `master`, `.dmg` published in version 0.2.4. Tested on 2026-12-22 on the real Mac:** an SDR stream (1920x1080, 144 Hz) with system audio started with the lid open and went on in the virtual display when the lid was closed. Findings 4, 5, 6, 7, 10, 14, 15, 17, 18, 19 and the macOS part of 11 of `docs/audit-2026-12-21.md`, where each one has its commit.
 
 - Built on macOS 15.8 (Apple Silicon) with no new warnings. The 98 macOS tests pass, and so do 22 audio tests that need no hardware. Of the rest, 195 pass and the same 33 inherited ones fail.
 - `macos_build.sh env` was tested with an empty cache and with a download cut off on purpose.
-- Still need a real stream with this version (pending 10).
+- Still need an HDR stream with this version (pending 10).
 
 ## Stays awake on charger, 2026-12-21
 
@@ -170,7 +170,7 @@ The `apollo-dev` container and its `apollo-dev:base` image were deleted when the
 7. Optional (macOS, HDR): an adjustment to raise the white level of SDR content in HDR, similar to Windows.
 8. **Manual test pending** (macOS, black screen): with the lid closed, disconnect and wait more than 5 minutes (Apollo removes the virtual display). Then connect without opening the lid: the stream must show the desktop. The log must say `A client connected with the lid closed: turning the displays on`, and `Display ... has no name` if the replacement display appears. Do it with the charger plugged in.
 9. **Manual test pending** (macOS, on battery): with the lid closed and no stream, unplug the charger. The Mac must go to sleep.
-10. **Manual test pending** (macOS, version 0.2.4): a real stream with HDR, with the lid open and closed, and with system audio. Optional: a stream with a microphone in `audio_sink` (audit finding 19). A rejected HDR capture and a virtual display removed by macOS (findings 4 and 5) cannot be forced; if they happen, the log says `macOS rejected the HDR capture` or repeats `No real display to stream: using a virtual one` at most every 10 s.
+10. **Manual test pending** (macOS, version 0.2.4): an HDR stream, with the lid open and closed. SDR with system audio was tested on 2026-12-22. Optional: a stream with a microphone in `audio_sink` (audit finding 19). A rejected HDR capture and a virtual display removed by macOS (findings 4 and 5) cannot be forced; if they happen, the log says `macOS rejected the HDR capture` or repeats `No real display to stream: using a virtual one` at most every 10 s.
 
 ## Known limitations
 
