@@ -17,7 +17,6 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -75,7 +74,7 @@ namespace platf::vdisplay {
     constexpr auto follow_interval = 250ms;  ///< How often the lid and the displays are checked while an app is followed.
     constexpr auto lid_grace = 5min;  ///< Keeps the virtual display this long after the last client with the lid closed, so a client can come back before the Mac sleeps.
     constexpr auto wake_interval = 1s;  ///< How often the Mac is woken up while it is half awake with the lid closed.
-    constexpr auto create_retry = 10s;  ///< Wait before trying again after the creation failed.
+    constexpr auto create_retry = 10s;  ///< Minimum time between two attempts to create the display.
 
     std::mutex follow_mutex;  ///< Serializes follow and unfollow. Always taken before state_mutex; the follower thread never takes it.
     std::mutex state_mutex;  ///< Protects everything below except active_id.
@@ -484,14 +483,15 @@ namespace platf::vdisplay {
      * @brief Create the display and, if asked, make it primary. Caller holds state_mutex.
      *        Updates current_status: unavailable if the private classes are missing, failed if macOS refused, ready otherwise.
      * @param make_primary false for a test display: it is not made primary and active_display() stays 0.
+     * @return true if the display exists now; its ID is in current_id.
      */
-    std::optional<session_t> create_locked(const request_t &request, bool make_primary) {
+    bool create_locked(const request_t &request, bool make_primary) {
       destroy_locked();  // Only one virtual display at a time.
 
       private_classes_t classes {};
       if (!load_private_classes(classes)) {
         current_status.store(status_e::unavailable);
-        return std::nullopt;
+        return false;
       }
       static bool warned_no_hdr = false;  // Only touched under state_mutex.
       if (request.hdr && !classes.mode_has_transfer_function && !warned_no_hdr) {
@@ -508,7 +508,7 @@ namespace platf::vdisplay {
       CGVirtualDisplay *display = allocate_display(request, mode, classes, &descriptor);
       if (!display) {
         current_status.store(status_e::failed);
-        return std::nullopt;
+        return false;
       }
 
       bool applied = apply_mode(display, classes, mode.width, mode.height, mode.hidpi, refresh, request.hdr);
@@ -523,7 +523,7 @@ namespace platf::vdisplay {
         [display release];
         [descriptor release];
         current_status.store(status_e::failed);
-        return std::nullopt;
+        return false;
       }
 
       const std::uint32_t id = display.displayID;
@@ -533,7 +533,7 @@ namespace platf::vdisplay {
         [display release];
         [descriptor release];
         current_status.store(status_e::failed);
-        return std::nullopt;
+        return false;
       }
 
       leave_mirror_set(id);
@@ -557,7 +557,7 @@ namespace platf::vdisplay {
           BOOST_LOG(warning) << "Virtual display " << id << " was removed by macOS while it was being prepared";
           destroy_locked();
           current_status.store(status_e::failed);
-          return std::nullopt;
+          return false;
         }
         active_id.store(id);
       }
@@ -579,21 +579,22 @@ namespace platf::vdisplay {
 
       current_status.store(status_e::ready);
 
-      return session_t {id, std::to_string(id)};
+      return true;
     }
 
     /**
      * @brief create_locked, plus: if the display failed, forget the last verification so the next start tests again.
      *        Caller holds state_mutex.
+     * @return true if the display exists now; its ID is in current_id.
      */
-    std::optional<session_t> create_checked(const request_t &request, bool make_primary) {
-      auto session = create_locked(request, make_primary);
+    bool create_checked(const request_t &request, bool make_primary) {
+      const bool created = create_locked(request, make_primary);
       const status_e now = current_status.load();
-      if (!session && (now == status_e::failed || now == status_e::unavailable) && !verified_file.empty()) {
+      if (!created && (now == status_e::failed || now == status_e::unavailable) && !verified_file.empty()) {
         std::error_code ec;
         std::filesystem::remove(verified_file, ec);  // Errors are ignored: the worst case is one extra test.
       }
-      return session;
+      return created;
     }
 
     /**
@@ -680,9 +681,9 @@ namespace platf::vdisplay {
       const bool want = detail::wants_virtual(in_use, lid, real);
       if (want && current_id == 0 && !asleep && now >= f.next_attempt) {
         BOOST_LOG(info) << "No real display to stream: using a virtual one";
-        if (!create_checked(f.request, true)) {
-          f.next_attempt = now + create_retry;
-        }
+        // Set even if it works: if macOS removes the display right away, creating it on every pass would rearrange the desktop in a loop.
+        f.next_attempt = now + create_retry;
+        create_checked(f.request, true);
       } else if (!want && current_id != 0) {
         if (lid == power::lid_e::open) {
           BOOST_LOG(info) << "The lid is open: streaming the real display again";
@@ -704,9 +705,10 @@ namespace platf::vdisplay {
           });
         }
         destroy_locked();
+        f.next_attempt = {};  // Removed on purpose: it can be created again as soon as it is needed.
       }
 
-      // macOS may have removed the display by itself. Forget it, so the next pass can create it again.
+      // macOS may have removed the display by itself. Forget it, so a later pass can create it again (next_attempt limits how often).
       if (current_id != 0 && !is_online(current_id)) {
         destroy_locked();
       }
@@ -784,29 +786,6 @@ namespace platf::vdisplay {
       power::prevent_lid_sleep(false);
     }
   }  // namespace
-
-  std::optional<session_t> create(const request_t &request) {
-    @autoreleasepool {
-      if (request.width == 0 || request.height == 0 || request.refresh_millihz == 0) {
-        BOOST_LOG(warning) << "Virtual display: invalid request " << request.width << "x" << request.height << " at " << request.refresh_millihz << " mHz";
-        return std::nullopt;
-      }
-
-      std::lock_guard<std::mutex> lock(state_mutex);
-      return create_checked(request, true);
-    }
-  }
-
-  void remove(const session_t &session) {
-    @autoreleasepool {
-      std::lock_guard<std::mutex> lock(state_mutex);
-      if (current_id == 0 || session.display_id != current_id) {
-        return;
-      }
-      BOOST_LOG(info) << "Removing virtual display " << current_id;
-      destroy_locked();
-    }
-  }
 
   void follow(const request_t &request) {
     @autoreleasepool {
@@ -933,8 +912,8 @@ namespace platf::vdisplay {
       BOOST_LOG(info) << "Virtual display: testing it once per macOS version (build " << build << ")";
       const request_t request {"apollo-self-check", "Apollo", 1280, 720, 60000};
       bool works = false;
-      if (auto session = create_checked(request, false)) {
-        works = mode_matches(session->display_id, 1280, 720);
+      if (create_checked(request, false)) {
+        works = mode_matches(current_id, 1280, 720);
         if (!works) {
           BOOST_LOG(warning) << "Virtual display: the test display did not run at 1280x720";
         }
