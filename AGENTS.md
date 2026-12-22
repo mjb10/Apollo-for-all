@@ -189,7 +189,7 @@ Screen capture on macOS:
 - With a still screen no frames arrive. `capture()` repeats the last one every 16 ms.
 - Every wait on macOS has a limit. If the capture fails for 20 s in a row, the stream ends (`capture_retry.h`). A capture must work for 5 s before its earlier failures are forgotten.
 - On macOS, capture and encoding run on the same thread (`encode_run_sync` in `src/video.cpp`).
-- On macOS, `src/platform/macos/encode_wait.cpp` defines `VTCompressionSessionEncodeFrame`. The linker uses it for the static FFmpeg library, so every frame is encoded before the next one starts. Do not remove it when updating FFmpeg without measuring the delay again.
+- On macOS, `src/platform/macos/encode_wait.cpp` defines `VTCompressionSessionEncodeFrame`. The linker uses it for the static FFmpeg library, so every frame is encoded before the next one starts, or one waits when the encoder is at its limit. Do not remove it when updating FFmpeg without measuring the delay again.
 - Without the Screen Recording permission, Apollo starts with "Unable to find display or encoder during startup" and the client gets error 503. If the app shows as enabled and it still fails, the permission was tied to another signature: `tccutil reset All io.github.apollo-for-all.apollo` and grant it again. Apollo already does this reset by itself when the signature changes (see "Permissions on macOS").
 
 ## Permissions on macOS

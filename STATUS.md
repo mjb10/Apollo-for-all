@@ -69,22 +69,24 @@ Developed on branch `dev/macos-dmg` and merged into `master`. Isolated arm64 mac
 
 - **Problem:** FFmpeg returns at most one packet for each frame it gets, and it does not wait for VideoToolbox. A frame that was late once, such as the first one, delayed all the frames after it until the stream ended.
 - **Fix:** `src/platform/macos/encode_wait.cpp` waits until each frame is encoded. It replaces `VTCompressionSessionEncodeFrame` for the static FFmpeg library, so the FFmpeg shared with Linux and Windows does not change. Test: `EncodeWaitTest`.
+- **Frames per second:** with one frame at a time the encoder has pauses, and large sizes or high rates lost frames (1440p at 144 fps stayed at about 103). So, when the encoder was busy for more than 90% of about one second, one frame may wait in it until the stream ends (`encode_wait.h`). The log says "The encoder is at its limit". With two or more waiting, the rate was the same and only the delay grew.
 - **Discarded:** the low-latency mode of VideoToolbox for HEVC, which newer FFmpeg versions turn on. In the same test it was slower: 43 to 47 ms and about 110 fps at 1080p and 144 fps.
-- **Measured** on an M4 Pro (macOS 15), with a test program that uses the settings of Apollo and generated images, half of them very demanding. It is the time from giving a frame to the encoder until its packet comes out, not the whole delay of the stream:
+- **Measured** on an M4 Pro (macOS 15), with a test program that uses the settings of Apollo, its real `encode_wait.cpp` and generated images, half of them very demanding. The delay goes from the moment an image is due until its packet comes out: it is not the whole delay of the stream. "Before" is without `encode_wait.cpp`, and there the delay changes from one stream to another:
 
-| Codec, size and rate | Delay before | Delay now | Frames per second before | Frames per second now |
-|---|---|---|---|---|
-| HEVC 1080p, 60 fps | 17 ms | 7 ms | 60 | 60 |
-| HEVC 1080p, 144 fps | 21 ms | 6 ms | 144 | 144 |
-| HEVC 1080p, 144 fps, HDR | 14 ms | 6 ms | 144 | 144 |
-| HEVC 1080p, 240 fps | 17 ms | 6 ms | 240 | 168 to 174 |
-| HEVC 1440p, 144 fps, HDR | 21 ms | 9 ms | 144 | 111 |
-| HEVC 4K, 60 fps, HDR | 36 to 43 ms | 15 to 16 ms | 60 | 55 to 58 |
-| HEVC 4K, 120 fps | 78 to 81 ms | 17 to 18 ms | 87 to 89 | 57 to 58 |
-| H.264 1080p, 60 fps | 27 ms | 13 ms | 60 | 60 |
-| H.264 1080p, 144 fps | 43 ms | 10 ms | 115 | 101 |
-| H.264 4K, 60 fps | 19 ms | 19 ms | 53 | 53 |
+| Codec, size and rate | Delay before | Delay now | Frames per second before | Frames per second now | Frames waiting now |
+|---|---|---|---|---|---|
+| HEVC 1080p, 60 fps | 19 ms | 9 ms | 60 | 60 | 0 |
+| HEVC 1080p, 144 fps | 15 ms | 6 ms | 144 | 144 | 0 |
+| HEVC 1080p, 144 fps, HDR | 15 ms | 6 to 7 ms | 144 | 144 | 0 |
+| HEVC 1080p, 240 fps | 18 ms | 7 ms | 240 | 240 | 1 |
+| HEVC 1440p, 144 fps, HDR | 22 to 29 ms | 12 ms | 144 | 144 | 1 |
+| HEVC 4K, 60 fps, HDR | 36 to 53 ms | 23 ms | 60 | 60 | 1 |
+| HEVC 4K, 120 fps | 85 to 86 ms | 28 ms | 85 to 86 | 84 | 1 |
+| H.264 1080p, 60 fps | 69 ms | 16 to 20 ms | 60 | 60 | 0 or 1 |
+| H.264 1080p, 144 fps | 50 ms | 22 ms | 107 | 107 | 1 |
+| H.264 4K, 60 fps | 27 ms | 27 ms | 54 | 54 | 0 |
 
+- **Limits:** the first seconds of a stream with a large size or a high rate have fewer frames per second, until the encoder is found to be at its limit. With two clients at the same time, no frame waits.
 - **IDR message:** "Encoder did not produce IDR frame when requested!" compared the request with the packet of an earlier frame. The check in `encode_avcodec` (`src/video.cpp`, shared code) now looks at the packet of that same frame. In the test, the encoder honored every request.
 - **Not explained:** in the stream of 2026-12-22, Moonlight asked for an IDR frame once per minute, probably after losing packets. The delay between the Mac and the router also rose from 3 ms to between 36 and 98 ms once per minute. The cause is outside Apollo or not confirmed: try the Mac with a network cable.
 
@@ -220,7 +222,7 @@ The `apollo-dev` container was created again on 2026-12-22, from `ubuntu:22.04`,
 9. **Manual test pending** (macOS, on battery): with the lid closed and no stream, unplug the charger. The Mac must go to sleep.
 10. **Manual test pending** (macOS, version 0.2.4): an HDR stream, with the lid open and closed. SDR with system audio was tested on 2026-12-22. Optional: a stream with a microphone in `audio_sink` (audit finding 19). A rejected HDR capture and a virtual display removed by macOS (findings 4 and 5) cannot be forced; if they happen, the log says `macOS rejected the HDR capture` or repeats `No real display to stream: using a virtual one` at most every 10 s.
 11. **Keyboard: Shift and the Windows key**: fixed on macOS in version 0.2.5 and tested by the user on 2026-12-22. Only Shift+click and Windows key + click are left to confirm. On Linux the code was checked again on 2026-12-22 and does not have these problems; a test on a real computer is pending (items 4 and 5). The tracking is in `docs/keyboard-2026-12-22.md`.
-12. **Manual test pending** (macOS, version 0.2.6): a stream with less delay, in SDR and HDR, with the lid open and closed. The log must not repeat "Encoder did not produce IDR frame when requested!".
+12. **Manual test pending** (macOS, version 0.2.6): a stream with less delay, in SDR and HDR, with the lid open and closed. The log must not repeat "Encoder did not produce IDR frame when requested!". Above 1080p and 144 fps, the frames per second must stay as before.
 
 ## Known limitations
 
