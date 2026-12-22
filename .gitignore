@@ -57,10 +57,10 @@ package-lock.json
 *.pyc
 venv/
 
-# Worktrees de los subagentes (una rama por tarea)
-.ramas/
+# Subagent clones (one branch per task)
+.tasks/
 .cache/
 bins/
 
-# Preferencias para agentes de cada computadora
+# Per-computer preferences for agents
 CLAUDE.local.md
