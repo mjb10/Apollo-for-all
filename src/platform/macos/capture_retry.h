@@ -20,6 +20,7 @@ namespace platf {
     /// Give up after failing for this long. Waking the Mac and creating the virtual display can take several seconds.
     static constexpr auto limit = std::chrono::seconds {20};
     static constexpr auto series_gap = std::chrono::seconds {30};  ///< A failure this long after the previous one starts a new series.
+    static constexpr auto healthy_after = std::chrono::seconds {5};  ///< A capture must work for this long before the earlier failures are forgotten.
 
     /**
      * @brief Note a failure.
@@ -38,10 +39,20 @@ namespace platf {
     }
 
     /**
-     * @brief Note that the capture works.
+     * @brief Forget the failures seen so far.
      */
     void reset() {
       first.reset();
+    }
+
+    /**
+     * @brief Note that the current capture still works. A single frame is not enough: macOS may deliver one and fail again.
+     * @param first_frame When the current capture delivered its first frame.
+     */
+    void working(time_point first_frame, time_point now) {
+      if (now - first_frame >= healthy_after) {
+        reset();
+      }
     }
 
   private:

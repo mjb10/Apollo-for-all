@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -42,6 +43,7 @@ namespace platf {
     constexpr auto display_wake_timeout = 3s;         // a sleeping display is woken up this long
     constexpr auto display_wake_poll_step = 50ms;     // check the sleep state this often while waking
     capture_retry_t capture_retry;                    // Outlives the display, which is rebuilt after each failure.
+    CGDirectDisplayID hdr_rejected_display = 0;       // Display whose HDR capture macOS rejected during this stream; 0 if none. Outlives the display too.
 
     // dispatch_time() takes nanoseconds.
     dispatch_time_t dispatch_delay_from_now(std::chrono::nanoseconds delay) {
@@ -260,7 +262,7 @@ namespace platf {
     std::string configured_name;
     int framerate {};
     int dynamic_range {};  // Dynamic range asked by the client: 0 is SDR.
-    bool hdr_capture {};  // Whether this capture is HDR. Decided once, in open().
+    bool hdr_capture {};  // Whether this capture is HDR. Decided once, in open(). If macOS rejects HDR later, the display is opened again.
     hdr::converter_t hdr_converter;  // Converts frames that macOS does not deliver as BT.2100 PQ.
     bool hdr_format_logged {};
 
@@ -323,8 +325,12 @@ namespace platf {
 
       if (dynamic_range > 0) {
         if (@available(macOS 15.0, *)) {
-          hdr_capture = hdr::display_supports_hdr(display_id);
-          BOOST_LOG(info) << "HDR capture of display "sv << display_id << (hdr_capture ? ": on"sv : ": off, the display cannot show HDR"sv);
+          if (display_id == hdr_rejected_display) {
+            BOOST_LOG(info) << "HDR capture of display "sv << display_id << ": off, macOS rejected it"sv;
+          } else {
+            hdr_capture = hdr::display_supports_hdr(display_id);
+            BOOST_LOG(info) << "HDR capture of display "sv << display_id << (hdr_capture ? ": on"sv : ": off, the display cannot show HDR"sv);
+          }
         } else {
           BOOST_LOG(info) << "HDR capture needs macOS 15 or later"sv;
         }
@@ -368,10 +374,19 @@ namespace platf {
       BOOST_LOG(warning) << reason << " of display "sv << display_id;
       if (!capture_retry.keep_trying(std::chrono::steady_clock::now())) {
         BOOST_LOG(error) << "The screen capture keeps failing; ending the stream"sv;
+        hdr_rejected_display = 0;
         return capture_e::error;
       }
       std::this_thread::sleep_for(capture_retry_delay);
       return capture_e::reinit;
+    }
+
+    /**
+     * The encoder asked to stop: the stream ended. The next one may try HDR again.
+     */
+    static capture_e capture_ended() {
+      hdr_rejected_display = 0;
+      return capture_e::ok;
     }
 
     capture_e capture(const push_captured_image_cb_t &push_captured_image_cb, const pull_free_image_cb_t &pull_free_image_cb, bool *cursor) override {
@@ -389,7 +404,14 @@ namespace platf {
         [sc_capture stopCapture];
       });
 
-      bool got_frame = false;
+      // The capture went back to SDR by itself. Open the display again as SDR, so the encoder and the client stop using HDR.
+      if (hdr_capture && !sc_capture.hdr) {
+        BOOST_LOG(warning) << "macOS rejected the HDR capture of display "sv << display_id << ": streaming it in SDR"sv;
+        hdr_rejected_display = display_id;
+        return capture_e::reinit;
+      }
+
+      std::optional<std::chrono::steady_clock::time_point> first_frame;  // When this capture delivered its first frame.
       const auto started = std::chrono::steady_clock::now();
 
       while (true) {
@@ -405,18 +427,22 @@ namespace platf {
             return capture_failed("macOS stopped the screen capture"sv);
           }
 
+          if (first_frame) {
+            capture_retry.working(*first_frame, std::chrono::steady_clock::now());
+          }
+
           [sc_capture updateCursorVisibility:*cursor];
 
           CMSampleBufferRef sample_buffer = [sc_capture copyLatestSampleBuffer];
           if (!sample_buffer) {
-            if (!got_frame && std::chrono::steady_clock::now() - started > capture_first_frame_timeout) {
+            if (!first_frame && std::chrono::steady_clock::now() - started > capture_first_frame_timeout) {
               return capture_failed("macOS did not deliver any frame"sv);
             }
 
             // A still screen gives no frames. Repeat the last image: the encoder may hold an image until the next one arrives, so a longer pause would delay what the user just typed. This also tells the capture that the stream ended.
             std::shared_ptr<img_t> img;
             if (!pull_free_image_cb(img) || !push_captured_image_cb(std::move(img), false)) {
-              return capture_e::ok;
+              return capture_ended();
             }
             continue;
           }
@@ -425,14 +451,13 @@ namespace platf {
             CFRelease(sample_buffer);
           });
 
-          if (!got_frame) {
-            got_frame = true;
-            capture_retry.reset();
+          if (!first_frame) {
+            first_frame = std::chrono::steady_clock::now();
           }
 
           std::shared_ptr<img_t> img;
           if (!pull_free_image_cb(img)) {
-            return capture_e::ok;
+            return capture_ended();
           }
           if (hdr_capture && !hdr_format_logged) {
             if (auto captured = CMSampleBufferGetImageBuffer(sample_buffer)) {
@@ -444,7 +469,7 @@ namespace platf {
             continue;
           }
           if (!push_captured_image_cb(std::move(img), true)) {
-            return capture_e::ok;
+            return capture_ended();
           }
         }
       }

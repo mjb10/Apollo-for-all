@@ -74,4 +74,29 @@ TEST(CaptureRetryTest, LongGapStartsNewSeries) {
   EXPECT_TRUE(retry.keep_trying(base + 40s));
 }
 
+/**
+ * @brief A single frame between failures does not forget them, so the 20 s limit is still reached.
+ */
+TEST(CaptureRetryTest, OneFrameDoesNotForgetFailures) {
+  capture_retry_t retry;
+  for (auto t : {0s, 5s, 10s, 15s}) {
+    EXPECT_TRUE(retry.keep_trying(base + t));
+    retry.working(base + t + 1s, base + t + 4s);
+  }
+  EXPECT_FALSE(retry.keep_trying(base + 20s));
+}
+
+/**
+ * @brief A capture that works for 5 s or more forgets the earlier failures.
+ */
+TEST(CaptureRetryTest, WorkingLongEnoughForgetsFailures) {
+  capture_retry_t retry;
+  EXPECT_TRUE(retry.keep_trying(base + 0s));
+  EXPECT_TRUE(retry.keep_trying(base + 10s));
+  retry.working(base + 11s, base + 16s);
+  EXPECT_TRUE(retry.keep_trying(base + 21s));
+  EXPECT_TRUE(retry.keep_trying(base + 40s));
+  EXPECT_FALSE(retry.keep_trying(base + 41s));
+}
+
 #endif
