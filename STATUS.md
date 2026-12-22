@@ -65,6 +65,29 @@ Developed on branch `dev/macos-dmg` and merged into `master`. Isolated arm64 mac
 | P3. macos_stay_awake_on_charger option | `tarea/p3` | Merged into master | Configuration, web, locales and `docs/configuration.md`. |
 | P4. Documentation | `tarea/p4` | Merged into master | `AGENTS.md`, `README.md`, `STATUS.md` and `CHANGELOG.md`. |
 
+## Video delay on macOS, 2026-12-22
+
+- **Problem:** FFmpeg returns at most one packet for each frame it gets, and it does not wait for VideoToolbox. A frame that was late once, such as the first one, delayed all the frames after it until the stream ended.
+- **Fix:** `src/platform/macos/encode_wait.cpp` waits until each frame is encoded. It replaces `VTCompressionSessionEncodeFrame` for the static FFmpeg library, so the FFmpeg shared with Linux and Windows does not change. Test: `EncodeWaitTest`.
+- **Discarded:** the low-latency mode of VideoToolbox for HEVC, which newer FFmpeg versions turn on. In the same test it was slower: 43 to 47 ms and about 110 fps at 1080p and 144 fps.
+- **Measured** on an M4 Pro (macOS 15), with a test program that uses the settings of Apollo and generated images, half of them very demanding. It is the time from giving a frame to the encoder until its packet comes out, not the whole delay of the stream:
+
+| Codec, size and rate | Delay before | Delay now | Frames per second before | Frames per second now |
+|---|---|---|---|---|
+| HEVC 1080p, 60 fps | 17 ms | 7 ms | 60 | 60 |
+| HEVC 1080p, 144 fps | 21 ms | 6 ms | 144 | 144 |
+| HEVC 1080p, 144 fps, HDR | 14 ms | 6 ms | 144 | 144 |
+| HEVC 1080p, 240 fps | 17 ms | 6 ms | 240 | 168 to 174 |
+| HEVC 1440p, 144 fps, HDR | 21 ms | 9 ms | 144 | 111 |
+| HEVC 4K, 60 fps, HDR | 36 to 43 ms | 15 to 16 ms | 60 | 55 to 58 |
+| HEVC 4K, 120 fps | 78 to 81 ms | 17 to 18 ms | 87 to 89 | 57 to 58 |
+| H.264 1080p, 60 fps | 27 ms | 13 ms | 60 | 60 |
+| H.264 1080p, 144 fps | 43 ms | 10 ms | 115 | 101 |
+| H.264 4K, 60 fps | 19 ms | 19 ms | 53 | 53 |
+
+- **IDR message:** "Encoder did not produce IDR frame when requested!" compared the request with the packet of an earlier frame. The check in `encode_avcodec` (`src/video.cpp`, shared code) now looks at the packet of that same frame. In the test, the encoder honored every request.
+- **Not explained:** in the stream of 2026-12-22, Moonlight asked for an IDR frame once per minute, probably after losing packets. The delay between the Mac and the router also rose from 3 ms to between 36 and 98 ms once per minute. The cause is outside Apollo or not confirmed: try the Mac with a network cable.
+
 ## Audit fixes on macOS, 2026-12-22
 
 **Status: merged into `master`, `.dmg` published in version 0.2.4. Tested on 2026-12-22 on the real Mac:** an SDR stream (1920x1080, 144 Hz) with system audio started with the lid open and went on in the virtual display when the lid was closed. Findings 4, 5, 6, 7, 10, 14, 15, 17, 18, 19 and the macOS part of 11 of `docs/audit-2026-12-21.md`, where each one has its commit.
@@ -189,6 +212,7 @@ The `apollo-dev` container and its `apollo-dev:base` image were deleted when the
 9. **Manual test pending** (macOS, on battery): with the lid closed and no stream, unplug the charger. The Mac must go to sleep.
 10. **Manual test pending** (macOS, version 0.2.4): an HDR stream, with the lid open and closed. SDR with system audio was tested on 2026-12-22. Optional: a stream with a microphone in `audio_sink` (audit finding 19). A rejected HDR capture and a virtual display removed by macOS (findings 4 and 5) cannot be forced; if they happen, the log says `macOS rejected the HDR capture` or repeats `No real display to stream: using a virtual one` at most every 10 s.
 11. **Keyboard: Shift and the Windows key**: fixed on macOS in version 0.2.5 and tested by the user on 2026-12-22. Only Shift+click and Windows key + click are left to confirm. The Linux part is pending, on the other computer. The tracking is in `docs/keyboard-2026-12-22.md`.
+12. **Manual test pending** (macOS, version 0.2.6): a stream with less delay, in SDR and HDR, with the lid open and closed. The log must not repeat "Encoder did not produce IDR frame when requested!".
 
 ## Known limitations
 

@@ -2,6 +2,13 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.6] - Unreleased
+
+### Fixed
+
+- macOS: less delay in the video. Each frame is sent as soon as it is encoded. Before, up to 4 frames stayed inside the encoder during the whole stream. Measured on an M4 Pro with HEVC at 1080p: from 21 to 6 ms at 144 fps, and from 17 to 7 ms at 60 fps. Above that size or rate, demanding images can lower the frames per second: see "Video delay" in `STATUS.md`.
+- The log no longer says "Encoder did not produce IDR frame when requested!" when the encoder did produce it.
+
 ## [0.2.5] - 2026-12-22
 
 ### Fixed
