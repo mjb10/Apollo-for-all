@@ -1,11 +1,12 @@
 #!/bin/bash
 # Build Apollo inside the apollo-dev container (repo at /work/apollo, branch master) and package the AppImage into /out.
 # Usage: scripts/apollo-dev-build.sh libva|cmake|build|build-tests|test [gtest-filter]|package
+# For a versioned build, set BUILD_VERSION (for example BUILD_VERSION=0.2.4) for the cmake, build and package steps.
 # Install it in the container with: ln -sfn /work/apollo/scripts/apollo-dev-build.sh /opt/apollo-tools/build.sh
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 REPO=/work/apollo
-export BRANCH=master BUILD_VERSION="" COMMIT="$(git -C "$REPO" rev-parse --short HEAD)"
+export BRANCH=master BUILD_VERSION="${BUILD_VERSION:-}" COMMIT="$(git -C "$REPO" rev-parse --short HEAD)"
 ARGS=(--appimage-build --skip-cleanup --skip-package --ubuntu-test-repo --sudo-off
       --publisher-name= --publisher-website= --publisher-issue-url=)
 cd "$REPO"
@@ -70,7 +71,7 @@ case "${1:-}" in
     DESTDIR=AppDir cmake --install .   # install only; does not build the test target
     cp -f ../packaging/linux/AppImage/AppRun ./AppDir/
     chmod +x ./AppDir/AppRun
-    need_pkg libgtk-3-dev librsvg2-dev
+    need_pkg libgtk-3-dev librsvg2-dev file   # appimagetool needs the file command
     fetch linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage \
       c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
     fetch linuxdeploy-plugin-gtk.sh https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/7a3fbc31a9e5075073ff8790f26effbac5f84453/linuxdeploy-plugin-gtk.sh \
