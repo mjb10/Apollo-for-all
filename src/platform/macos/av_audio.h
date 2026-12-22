@@ -106,7 +106,6 @@ struct AudioConverterInputData {
   UInt32 inputFrames;  ///< Total number of input frames available
   UInt32 framesProvided;  ///< Number of frames already provided to converter
   UInt32 deviceChannels;  ///< Number of channels in the device audio
-  AVAudio *avAudio;  ///< Reference to the AVAudio instance
 };
 
 /**
@@ -116,9 +115,7 @@ struct AudioConverterInputData {
 typedef struct {
   AVAudio *avAudio;  ///< Reference to AVAudio instance
   UInt32 clientRequestedChannels;  ///< Number of channels requested by client
-  UInt32 clientRequestedSampleRate;  ///< Sample rate requested by client
   UInt32 clientRequestedFrameSize;  ///< Frame size requested by client
-  UInt32 aggregateDeviceSampleRate;  ///< Sample rate of the aggregate device
   UInt32 aggregateDeviceChannels;  ///< Number of channels in aggregate device
   AudioConverterRef _Nullable audioConverter;  ///< Audio converter for format conversion
   float *_Nullable conversionBuffer;  ///< Pre-allocated buffer for audio conversion
