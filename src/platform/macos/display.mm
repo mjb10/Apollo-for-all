@@ -382,10 +382,11 @@ namespace platf {
     }
 
     /**
-     * The encoder asked to stop: the stream ended. The next one may try HDR again.
+     * The encoder asked to stop: the stream ended. The next one starts clean: it may try HDR again, and past failures do not count.
      */
     static capture_e capture_ended() {
       hdr_rejected_display = 0;
+      capture_retry.reset();
       return capture_e::ok;
     }
 
