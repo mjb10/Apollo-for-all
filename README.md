@@ -214,6 +214,8 @@ Limitations: no gamepad support. HDR needs macOS 15 or later and a display that 
 
 HDR: turn it on in Moonlight's video settings. To switch HDR on or off, quit the app in Moonlight and start it again (open the lid first). The desktop looks darker in HDR than in SDR; that is normal, and the brightness is set on the client's display.
 
+Windows key: from a Windows or Linux client, it works as the Command key. Moonlight does not send it by default: in its settings, turn on **Capture system keyboard shortcuts** and choose "in fullscreen" or "always". If your client still cannot send it, set `key_rightalt_to_key_win = enabled` in Apollo, and Right Alt works as Command.
+
 To build it yourself (Apple Silicon, Command Line Tools are enough, nothing is installed outside the repo), set the version and run:
 
 ```bash

@@ -203,6 +203,13 @@ Screen capture on macOS:
 - A control message that cannot be verified ("Failed to verify tag") is dropped and noted in the log, instead of ending the stream. An incomplete message is handled the same way. The stream is only cut if 20 fail in a row (`control_errors.h`, and `src/stream.cpp` inside `#ifdef __APPLE__`).
 - It is not known why they arrive damaged. On Linux and Windows nothing changes.
 
+## Keyboard on macOS
+
+- Each key creates its own event (`create_key_event` in `src/platform/macos/key_event.h`). Do not reuse an event: it keeps the key code of the previous key, and apps take the release of Shift after Enter as another Enter.
+- Mouse events carry the modifiers that are held (`kb_flags`). Without them, Shift+click and Command+click act as plain clicks.
+- The Windows keys (`0x5B`, `0x5C`) are Command. Moonlight sends them only with "Capture system keyboard shortcuts" on.
+- Tests: `KeyEventTest` (4). They never call `CGEventPost`: it would type on the computer that runs them.
+
 ## HDR on macOS
 
 - When HDR is used: the client asks for it (`dynamicRange`), macOS is 15 or later, and the display being streamed supports HDR (its `maximumPotentialExtendedDynamicRangeColorComponentValue` is greater than 1). If this is not met, the stream stays in SDR. The display of a MacBook Pro with an XDR display supports it.
