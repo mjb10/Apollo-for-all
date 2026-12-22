@@ -1008,13 +1008,14 @@ namespace confighttp {
 #ifdef _WIN32
     output_tree["vdisplayStatus"] = (int)proc::vDisplayDriverStatus;
 #endif
-#ifdef __APPLE__
-    output_tree["macosVdisplayStatus"] = std::string(platf::vdisplay::to_string(platf::vdisplay::status()));
-#endif
     auto vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
     for (auto &[name, value] : vars) {
       output_tree[name] = value;
     }
+#ifdef __APPLE__
+    // After the loop: a value saved in the config file must not hide the real status.
+    output_tree["macosVdisplayStatus"] = std::string(platf::vdisplay::to_string(platf::vdisplay::status()));
+#endif
     send_response(response, output_tree);
   }
 
