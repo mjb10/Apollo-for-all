@@ -52,6 +52,7 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/control_errors.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/coreaudio_helpers.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/display.mm"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/encode_wait.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/input.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/key_event.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/lid_permission.h"
