@@ -2,15 +2,20 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.2.5] - Unreleased
+## [0.2.4] - 2026-12-22
 
 ### Changed
 
+- All project files are now in English: code, comments and documentation. Subagent clones moved from `.ramas/` to `.tasks/`.
+- Linux: the build script (`scripts/apollo-dev-build.sh`) pins the version and the SHA-256 of what it downloads (libva, linuxdeploy and its gtk plugin) and checks them before use. A download that was cut off is no longer reused. The AppImage version is set with `BUILD_VERSION`.
 - macOS: the build script (`scripts/macos_build.sh`) pins the version and the SHA-256 of micromamba and miniupnpc and checks them before use. A download that was cut off is no longer reused.
 - macOS: `scripts/macos_build.sh package` and `all` need `BUILD_VERSION`. Before, without it, they built a 0.0.0 `.dmg` with no warning.
 
 ### Fixed
 
+- Linux: when a client asks for a mode that an EDID cannot describe (a pixel clock above 655.35 MHz, for example 3840x2160 at 120 Hz), Apollo logs a warning. The virtual display still gets a lower refresh rate.
+- Linux: the virtual display helper, which runs as root, refuses internal or special connectors (eDP, LVDS, DSI and others) and connectors with a monitor in use. Before, only Apollo checked this, so any program of the user could change the EDID of a real monitor. To get this fix, install the new AppImage again with `--install`.
+- Tests: the pairing test checks again that the paired client is saved with the certificate it sent.
 - macOS: if macOS rejects HDR, the stream switches to SDR completely. Before, the client still received it as HDR, with wrong colors and brightness.
 - macOS: if macOS removes the virtual display right after it is created, Apollo waits 10 s before creating it again. Before, it tried four times per second and the desktop rearranged itself in a loop.
 - macOS: if the capture keeps failing for 20 s, the stream ends even if a frame arrives now and then. Before, a single frame restarted the count and the client was left with a frozen image.
@@ -19,18 +24,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - macOS: Apollo no longer restarts by itself when it was started from a terminal and the Screen Recording permission is granted.
 - macOS: the web UI always shows the real status of the virtual display, even if the config file holds another value.
 
-## [0.2.4] - 2026-12-22
+### Notes
 
-### Changed
-
-- All project files are now in English: code, comments and documentation. Subagent clones moved from `.ramas/` to `.tasks/`.
-- Linux: the build script (`scripts/apollo-dev-build.sh`) pins the version and the SHA-256 of what it downloads (libva, linuxdeploy and its gtk plugin) and checks them before use. A download that was cut off is no longer reused. The AppImage version is set with `BUILD_VERSION`.
-
-### Fixed
-
-- Linux: when a client asks for a mode that an EDID cannot describe (a pixel clock above 655.35 MHz, for example 3840x2160 at 120 Hz), Apollo logs a warning. The virtual display still gets a lower refresh rate.
-- Linux: the virtual display helper, which runs as root, refuses internal or special connectors (eDP, LVDS, DSI and others) and connectors with a monitor in use. Before, only Apollo checked this, so any program of the user could change the EDID of a real monitor. To get this fix, install the new AppImage again with `--install`.
-- Tests: the pairing test checks again that the paired client is saved with the certificate it sent.
+- The macOS changes were made after the `v0.2.4` tag. The macOS `.dmg` of this version is built from commit `c5b92231`.
 
 ## [0.2.3] - 2026-12-21
 
