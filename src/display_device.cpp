@@ -368,7 +368,10 @@ namespace display_device {
         case refresh_rate_option_e::automatic:
           {
             if (session.fps >= 0) {
-              config.m_refresh_rate = Rational {static_cast<unsigned int>(session.fps), 1000};
+              // session.fps is in millihertz. Whole rates get denominator 1, because Rational compares without reducing
+              // and the remapping entries are parsed as {60, 1}.
+              const auto fps {static_cast<unsigned int>(session.fps)};
+              config.m_refresh_rate = fps % 1000 == 0 ? Rational {fps / 1000, 1} : Rational {fps, 1000};
             } else {
               BOOST_LOG(error) << "FPS value provided by client session config is invalid: " << session.fps;
               return false;
