@@ -31,6 +31,10 @@ extern "C" {
 #include "sync.h"
 #include "video.h"
 
+#ifdef __linux__
+  #include "platform/linux/misc.h"
+#endif
+
 #ifdef _WIN32
   #include "platform/windows/virtual_display.h"
 extern "C" {
@@ -1082,19 +1086,6 @@ namespace video {
     }
   }
 
-#ifdef __linux__
-  // A display name that is not a plain index selects a Linux output by its name
-  static bool is_output_name(const std::string &name) {
-    for (char c : name) {
-      if (c < '0' || c > '9') {
-        return true;
-      }
-    }
-
-    return false;
-  }
-#endif
-
   /**
    * @brief Update the list of display names before or during a stream.
    * @details This will attempt to keep `current_display_index` pointing at the same display.
@@ -1118,7 +1109,7 @@ namespace video {
 
 #ifdef __linux__
     // Linux backends open an output by name, so keep a named output in the list even if it isn't enumerated
-    if (is_output_name(output_name)) {
+    if (platf::is_output_name(output_name)) {
       bool listed = false;
       for (const auto &name : display_names) {
         if (name == output_name) {

@@ -9,6 +9,7 @@
 #include "cuda.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/platform/linux/misc.h"
 #include "src/video.h"
 #include "vaapi.h"
 #include "wayland.h"
@@ -25,17 +26,6 @@ namespace wl {
       data = nullptr;
     }
   };
-
-  // A display name that is not a plain index selects a Wayland output by its name
-  static bool is_output_name(const std::string &name) {
-    for (char c : name) {
-      if (c < '0' || c > '9') {
-        return true;
-      }
-    }
-
-    return false;
-  }
 
   class wlr_t: public platf::display_t {
   public:
@@ -64,7 +54,7 @@ namespace wl {
       auto monitor = interface.monitors[0].get();
       bool listened = false;
 
-      if (is_output_name(display_name)) {
+      if (platf::is_output_name(display_name)) {
         // Output names are only known after listening to every monitor
         for (auto &m : interface.monitors) {
           m->listen(interface.output_manager);
