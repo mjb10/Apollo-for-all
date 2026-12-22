@@ -167,7 +167,6 @@ namespace platf {
           inputData.inputFrames = inputFrames;
           inputData.framesProvided = 0;  // Critical: must start at 0!
           inputData.deviceChannels = deviceChannels;
-          inputData.avAudio = avAudio;
 
           AudioBufferList outputBufferList {};
           outputBufferList.mNumberBuffers = 1;
@@ -185,14 +184,11 @@ namespace platf {
             nullptr
           );
 
+          // If the converter fails, nothing is written here and silence is sent below: the raw audio is in the device's format, not the client's.
           if (converterStatus == noErr && outputFrameCount > 0) {
             // AudioConverter did all the work: sample rate + channels + optimal frame count
             UInt32 actualOutputBytes = outputFrameCount * clientChannels * sizeof(float);
             produceOrCountDrop(avAudio, procData->conversionBuffer, actualOutputBytes);
-            didWriteData = true;
-          } else {
-            // Fallback: write original data
-            produceOrCountDrop(avAudio, inputBuffer.mData, inputBuffer.mDataByteSize);
             didWriteData = true;
           }
         } else {
@@ -331,7 +327,6 @@ namespace platf {
     BOOST_LOG(debug) << "Successfully added audio input to capture session"sv;
   } else {
     BOOST_LOG(error) << "Cannot add audio input to capture session"sv;
-    [audioInput dealloc];
     return -1;
   }
 
@@ -351,13 +346,13 @@ namespace platf {
   dispatch_queue_t recordingQueue = dispatch_queue_create("audioSamplingQueue", qos);
 
   [audioOutput setSampleBufferDelegate:self queue:recordingQueue];
+  dispatch_release(recordingQueue);  // The output keeps its own reference.
 
   if ([self.audioCaptureSession canAddOutput:audioOutput]) {
     [self.audioCaptureSession addOutput:audioOutput];
     BOOST_LOG(debug) << "Successfully added audio output to capture session"sv;
   } else {
     BOOST_LOG(error) << "Cannot add audio output to capture session"sv;
-    [audioInput release];
     [audioOutput release];
     return -1;
   }
@@ -371,7 +366,6 @@ namespace platf {
   [self.audioCaptureSession startRunning];
   BOOST_LOG(info) << "Audio capture session started successfully"sv;
 
-  [audioInput release];
   [audioOutput release];
 
   return 0;
@@ -602,6 +596,7 @@ namespace platf {
   // Cleanup microphone session (AVFoundation path)
   if (self.audioCaptureSession) {
     [self.audioCaptureSession stopRunning];
+    [self.audioCaptureSession release];  // The property does not own it (assign).
     self.audioCaptureSession = nil;
     BOOST_LOG(debug) << "Audio capture session stopped and released"sv;
   }
@@ -644,7 +639,6 @@ namespace platf {
   self->ioProcData->avAudio = self;
   self->ioProcData->clientRequestedChannels = channels;
   self->ioProcData->clientRequestedFrameSize = frameSize;
-  self->ioProcData->clientRequestedSampleRate = sampleRate;
   self->ioProcData->audioConverter = NULL;
   self->ioProcData->conversionBuffer = NULL;
   self->ioProcData->conversionBufferSize = 0;
@@ -891,7 +885,6 @@ namespace platf {
   BOOST_LOG(debug) << "Pre-allocated conversion buffer: "sv << self->ioProcData->conversionBufferSize << " bytes ("sv << maxFrames << " frames)"sv;
 
   // Store the actual device format for use in the IOProc
-  self->ioProcData->aggregateDeviceSampleRate = aggregateDeviceSampleRate;
   self->ioProcData->aggregateDeviceChannels = aggregateDeviceChannels;
 
   BOOST_LOG(debug) << "Device properties and converter configuration completed"sv;

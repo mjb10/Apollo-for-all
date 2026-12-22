@@ -10,6 +10,7 @@
   #include "../../../tests_common.h"
 
   // standard includes
+  #include <algorithm>
   #include <chrono>
   #include <cstdint>
   #include <cmath>
@@ -311,7 +312,6 @@ TEST_F(AVAudioTest, AudioConverterComplexInputProc) {
     inputInfo.inputFrames = frameCount;
     inputInfo.framesProvided = 0;
     inputInfo.deviceChannels = channels;
-    inputInfo.avAudio = avAudio;
 
     // Test the method
     UInt32 requestedPackets = 128;
@@ -349,7 +349,6 @@ TEST_F(AVAudioTest, AudioConverterInputProcNoMoreData) {
     inputInfo.inputFrames = frameCount;
     inputInfo.framesProvided = frameCount;  // Already provided all frames
     inputInfo.deviceChannels = channels;
-    inputInfo.avAudio = avAudio;
 
     UInt32 requestedPackets = 128;
     AudioBufferList bufferList = {};
@@ -502,9 +501,7 @@ TEST_P(ProcessSystemAudioIOProcTest, ProcessAudioInput) {
     procData.avAudio = avAudio;
     procData.clientRequestedChannels = params.channels;
     procData.clientRequestedFrameSize = params.frameCount;
-    procData.clientRequestedSampleRate = params.sampleRate;
     procData.aggregateDeviceChannels = params.channels;  // For simplicity in tests
-    procData.aggregateDeviceSampleRate = params.sampleRate;
     procData.audioConverter = nullptr;  // No conversion needed for most tests
 
     // Create a dummy output buffer (not used in our implementation but required by signature)
@@ -629,9 +626,7 @@ TEST_F(AVAudioTest, SystemAudioIOProcCountsDroppedBytes) {
     procData.avAudio = avAudio;
     procData.clientRequestedChannels = channels;
     procData.clientRequestedFrameSize = frames;
-    procData.clientRequestedSampleRate = 48000;
     procData.aggregateDeviceChannels = channels;
-    procData.aggregateDeviceSampleRate = 48000;
 
     AudioTimeStamp timeStamp = {};
     AudioBufferList output = {};
@@ -646,6 +641,81 @@ TEST_F(AVAudioTest, SystemAudioIOProcCountsDroppedBytes) {
     EXPECT_EQ(platf::systemAudioIOProc(0, &timeStamp, &input, &timeStamp, &output, &timeStamp, &procData), noErr);
     EXPECT_EQ([avAudio takeDroppedBytes], 0U);
 
+    [avAudio cleanupAudioBuffer];
+    [avAudio release];
+  }
+  @catch (NSException *exception) {
+    FAIL() << "Caught NSException: " << ([exception.reason UTF8String] ?: "unknown reason");
+  }
+}
+
+/**
+ * @brief Test that the system tap IOProc sends silence when the AudioConverter fails.
+ *
+ * No conversion buffer is given, so the converter has nowhere to write its output and fails. The raw device audio
+ * must not be written in its place, since it is in the device's format and not the client's: silence of the client's
+ * size is expected instead.
+ */
+TEST_F(AVAudioTest, ConverterFailureGivesSilence) {
+  @try {
+    AVAudio *avAudio = [[AVAudio alloc] init];
+    const UInt32 clientChannels = 8;
+    const UInt32 deviceChannels = 2;
+    const UInt32 frames = 240;
+    [avAudio initializeAudioBuffer:clientChannels];
+
+    AudioStreamBasicDescription sourceFormat {};
+    sourceFormat.mSampleRate = 44100.0;
+    sourceFormat.mFormatID = kAudioFormatLinearPCM;
+    sourceFormat.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+    sourceFormat.mBytesPerPacket = sizeof(float) * deviceChannels;
+    sourceFormat.mFramesPerPacket = 1;
+    sourceFormat.mBytesPerFrame = sizeof(float) * deviceChannels;
+    sourceFormat.mChannelsPerFrame = deviceChannels;
+    sourceFormat.mBitsPerChannel = 32;
+
+    AudioStreamBasicDescription targetFormat {};
+    targetFormat.mSampleRate = 48000.0;
+    targetFormat.mFormatID = kAudioFormatLinearPCM;
+    targetFormat.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+    targetFormat.mBytesPerPacket = sizeof(float) * clientChannels;
+    targetFormat.mFramesPerPacket = 1;
+    targetFormat.mBytesPerFrame = sizeof(float) * clientChannels;
+    targetFormat.mChannelsPerFrame = clientChannels;
+    targetFormat.mBitsPerChannel = 32;
+
+    AudioConverterRef converter = nullptr;
+    ASSERT_EQ(AudioConverterNew(&sourceFormat, &targetFormat, &converter), noErr);
+
+    // No conversion buffer: the converter has no room for its output, so it cannot deliver anything
+    AVAudioIOProcData procData = {};
+    procData.avAudio = avAudio;
+    procData.clientRequestedChannels = clientChannels;
+    procData.clientRequestedFrameSize = frames;
+    procData.aggregateDeviceChannels = deviceChannels;
+    procData.audioConverter = converter;
+    procData.conversionBuffer = nullptr;
+    procData.conversionBufferSize = 0;
+
+    std::vector<float> samples(frames * deviceChannels, 0.5f);
+    AudioBufferList input = {};
+    input.mNumberBuffers = 1;
+    input.mBuffers[0].mNumberChannels = deviceChannels;
+    input.mBuffers[0].mDataByteSize = static_cast<UInt32>(samples.size() * sizeof(float));
+    input.mBuffers[0].mData = samples.data();
+
+    AudioTimeStamp timeStamp = {};
+    AudioBufferList output = {};
+    EXPECT_EQ(platf::systemAudioIOProc(0, &timeStamp, &input, &timeStamp, &output, &timeStamp, &procData), noErr);
+
+    // Exactly one callback of silence in the client's format, and no device audio
+    uint32_t available = 0;
+    const auto *data = static_cast<const float *>(TPCircularBufferTail(&avAudio->audioSampleBuffer, &available));
+    EXPECT_EQ(available, static_cast<uint32_t>(frames * clientChannels * sizeof(float)));
+    const size_t sampleCount = available / sizeof(float);
+    EXPECT_TRUE(std::all_of(data, data + sampleCount, [](float s) { return s == 0.0f; }));
+
+    AudioConverterDispose(converter);
     [avAudio cleanupAudioBuffer];
     [avAudio release];
   }
@@ -725,9 +795,7 @@ TEST_F(AVAudioTest, ConverterKeepsProducingAcrossCallbacks) {
       AVAudioIOProcData procData = {};
       procData.avAudio = avAudio;
       procData.clientRequestedChannels = c.outChannels;
-      procData.clientRequestedSampleRate = static_cast<UInt32>(c.outRate);
       procData.clientRequestedFrameSize = frames;
-      procData.aggregateDeviceSampleRate = static_cast<UInt32>(c.inRate);
       procData.aggregateDeviceChannels = inChannels;
       procData.audioConverter = converter;
       procData.conversionBuffer = conversionBuffer.data();
