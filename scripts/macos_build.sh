@@ -2,6 +2,7 @@
 # Build Apollo on macOS (arm64) with every dependency isolated in .cache/, and package Apollo.app into a .dmg.
 # Usage: scripts/macos_build.sh env|submodules|cmake|build|package|test [gtest-filter]|cert|all
 # Nothing is installed outside the repo: micromamba, the conda-forge env, miniupnpc and the npm cache live in $APOLLO_CACHE_DIR.
+# 'package' and 'all' need BUILD_VERSION, for example BUILD_VERSION=1.2.3. Each .dmg must have its own version.
 # Exception: 'cert' creates a local self-signed signing certificate in $APOLLO_SIGN_DIR (see create_certificate).
 # The app must be installed in /Applications: the assets path is fixed at compile time.
 set -euo pipefail
@@ -33,7 +34,11 @@ _CERT_MADE_KC=0
 _CERT_MADE_PW=0
 # cmake<4: Boost 1.89 (FetchContent) fails to configure with CMake 4.x (source_group in libs/locale).
 PACKAGES=("cmake<4" ninja pkg-config openssl libopus nodejs zlib)
+# Downloads are pinned: to update one, change its version and its sha256 together.
+MICROMAMBA_VERSION=2.10.0-0
+MICROMAMBA_SHA256=ac64879196cd2dac613001da3ca6692d50a2ae1610abea22de054de24dae6476
 MINIUPNPC_TAG=miniupnpc_2_2_8
+MINIUPNPC_SHA256=3d0d49f761f09c1321ceb663d1b008825361d7bd242640c60ae467e82642502a
 
 export XDG_CACHE_HOME="$CACHE" npm_config_cache="$CACHE/npm" CCACHE_DIR="$CACHE/ccache"
 export MAMBA_ROOT_PREFIX="$CACHE/micromamba/root" CONDARC="$CACHE/micromamba/condarc" MAMBARC="$CACHE/micromamba/condarc"
@@ -41,6 +46,31 @@ export MAMBA_ROOT_PREFIX="$CACHE/micromamba/root" CONDARC="$CACHE/micromamba/con
 export PATH="$ENV_DIR/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 [ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ] || { echo "error: this script only supports macOS arm64" >&2; exit 1; }
+
+# Downloads a pinned file and checks its sha256. A partial or changed download never gets the final name,
+# and a file already there is used only if its sha256 matches.
+fetch() {
+  local file="$1" url="$2" sha256="$3"
+  if [ -f "$file" ] && echo "$sha256  $file" | shasum -a 256 -c --status - 2>/dev/null; then
+    return 0
+  fi
+  rm -f "$file" "$file.tmp"
+  curl -fL --max-time 300 -o "$file.tmp" "$url" || { rm -f "$file.tmp"; return 1; }
+  if ! echo "$sha256  $file.tmp" | shasum -a 256 -c --status -; then
+    echo "error: $url does not have the expected sha256" >&2
+    rm -f "$file.tmp"
+    return 1
+  fi
+  mv "$file.tmp" "$file"
+}
+
+# The version goes into Info.plist and into the signature: without it, every build would share the permissions of 0.0.0.
+require_version() {
+  if [ -z "${BUILD_VERSION:-}" ]; then
+    echo "error: set BUILD_VERSION, for example: BUILD_VERSION=1.2.3 $0 $1" >&2
+    exit 1
+  fi
+}
 
 # Runs install_name_tool and hides only its "invalidate the code signature" notice (we re-sign later).
 install_names() {
@@ -164,16 +194,10 @@ PY
   done
 }
 
-# Writes Contents/Info.plist; the version comes from BUILD_VERSION, or from the CMake cache if it is empty.
+# Writes Contents/Info.plist. The version is BUILD_VERSION, which require_version already checked.
 write_info_plist() {
   local version min_os
-  # cmake/prep/build_version.cmake takes BUILD_VERSION too, but does not store it in the cache.
-  if [ -n "${BUILD_VERSION:-}" ]; then
-    version="${BUILD_VERSION#v}"
-  else
-    version="$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "$BUILD/CMakeCache.txt")"
-  fi
-  [ -n "$version" ] || version="0.0.0"
+  version="${BUILD_VERSION#v}"
   # The binary targets the macOS version it was built for: declare the same minimum.
   min_os="$(sed -n 's/^CMAKE_OSX_DEPLOYMENT_TARGET:STRING=//p' "$BUILD/CMakeCache.txt")"
   [ -n "$min_os" ] || min_os="$(sw_vers -productVersion)"
@@ -400,11 +424,9 @@ end_signing() {
 
 case "${1:-}" in
   env)
-    if [ ! -x "$MAMBA" ]; then
-      mkdir -p "$(dirname "$MAMBA")"
-      curl -fL --max-time 300 -o "$MAMBA" https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-osx-arm64
-      chmod +x "$MAMBA"
-    fi
+    mkdir -p "$(dirname "$MAMBA")"
+    fetch "$MAMBA" "https://github.com/mamba-org/micromamba-releases/releases/download/$MICROMAMBA_VERSION/micromamba-osx-arm64" "$MICROMAMBA_SHA256"
+    chmod +x "$MAMBA"
 
     if [ ! -f "$CACHE/micromamba/condarc" ]; then
       mkdir -p "$CACHE/micromamba"
@@ -421,7 +443,7 @@ case "${1:-}" in
     if [ ! -f "$ENV_DIR/lib/pkgconfig/miniupnpc.pc" ]; then
       (
         mkdir -p "$CACHE/src" && cd "$CACHE/src"
-        [ -f "$MINIUPNPC_TAG.tar.gz" ] || curl -fL --max-time 300 -o "$MINIUPNPC_TAG.tar.gz" "https://github.com/miniupnp/miniupnp/archive/refs/tags/$MINIUPNPC_TAG.tar.gz"
+        fetch "$MINIUPNPC_TAG.tar.gz" "https://github.com/miniupnp/miniupnp/archive/refs/tags/$MINIUPNPC_TAG.tar.gz" "$MINIUPNPC_SHA256"
         rm -rf "miniupnp-$MINIUPNPC_TAG" miniupnpc-build && tar xzf "$MINIUPNPC_TAG.tar.gz"
         cmake -G Ninja -S "miniupnp-$MINIUPNPC_TAG/miniupnpc" -B miniupnpc-build -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_INSTALL_PREFIX="$ENV_DIR" -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -455,6 +477,7 @@ case "${1:-}" in
     ;;
 
   package)
+    require_version package
     # First, so a missing or broken keychain fails before anything is built.
     setup_signing
     rm -rf "$STAGE"
@@ -534,6 +557,7 @@ case "${1:-}" in
     ;;
 
   all)
+    require_version all
     for m in env submodules cmake build package; do
       "$0" "$m"
     done
