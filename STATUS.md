@@ -106,7 +106,7 @@ Developed on branch `dev/macos-dmg` and merged into `master`. Isolated arm64 mac
 
 Apollo-for-all adds a **virtual display for Linux**. So, when a client connects, the host creates (or enables) an output with the client's resolution and refresh rate, without depending on a physical monitor.
 
-**Work finished.** On 2026-12-18 the user confirmed the AppImage works correctly on his niri (Wayland) desktop on the main system.
+**Work finished.** On 2026-12-18 the user confirmed the AppImage works correctly on the niri (Wayland) desktop of the main system.
 
 All tasks (A to O) are merged into `master`. Their branches and clones were deleted.
 
@@ -162,13 +162,14 @@ The `apollo-dev` container and its `apollo-dev:base` image were deleted when the
 7. Optional (macOS, HDR): an adjustment to raise the white level of SDR content in HDR, similar to Windows.
 8. **Manual test pending** (macOS, black screen): with the lid closed, disconnect and wait more than 5 minutes (Apollo removes the virtual display). Then connect without opening the lid: the stream must show the desktop. The log must say `A client connected with the lid closed: turning the displays on`, and `Display ... has no name` if the replacement display appears. Do it with the charger plugged in.
 9. **Manual test pending** (macOS, on battery): with the lid closed and no stream, unplug the charger. The Mac must go to sleep.
+10. **Audit, pending on macOS**: findings 4, 5, 6, 7, 10, 14, 15, 17, 18, 19 and the macOS part of 11 of `docs/audit-2026-12-21.md`, and a Mac build of the macOS part of fix 1 (`src/platform/macos/permissions.mm`). They need a Mac: `scripts/macos_build.sh test`, and a real stream for HDR, audio and the microphone.
 
 ## Known limitations
 
 - NVIDIA's proprietary driver ignores the EDID override. There only the headless method works (sway and Hyprland).
 - KDE, GNOME and niri use the connector method.
 - Isolating the virtual display (turning off the other monitors) is not implemented on Linux yet.
-- Modes above 655.35 MHz pixel clock get a lower refresh rate in the EDID.
+- Modes above 655.35 MHz pixel clock (for example 3840x2160 at 120 Hz) get a lower refresh rate in the EDID. Apollo logs a warning when that happens.
 - macOS: system audio needs macOS 14.2 or later and the audio recording permission. Without the permission, the stream is silent.
 - macOS: the virtual display uses a private Apple API (`CGVirtualDisplay`), which may change with a system update. HDR works only if the streamed display supports it; the virtual display's HDR uses an undocumented property (`transferFunction`) that may change with a macOS update. If an update breaks it, Apollo warns in the web UI.
 - macOS, HDR: to change HDR you have to close the app in Moonlight and reopen it (with the lid open; if closed, the Mac sleeps).
