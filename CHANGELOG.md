@@ -2,7 +2,20 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.4] - 2026-12-22
+
+### Changed
+
+- All project files are now in English: code, comments and documentation. Subagent clones moved from `.ramas/` to `.tasks/`.
+- Linux: the build script (`scripts/apollo-dev-build.sh`) pins the version and the SHA-256 of what it downloads (libva, linuxdeploy and its gtk plugin) and checks them before use. A download that was cut off is no longer reused. The AppImage version is set with `BUILD_VERSION`.
+
+### Fixed
+
+- Linux: when a client asks for a mode that an EDID cannot describe (a pixel clock above 655.35 MHz, for example 3840x2160 at 120 Hz), Apollo logs a warning. The virtual display still gets a lower refresh rate.
+- Linux: the virtual display helper, which runs as root, refuses internal or special connectors (eDP, LVDS, DSI and others) and connectors with a monitor in use. Before, only Apollo checked this, so any program of the user could change the EDID of a real monitor. To get this fix, install the new AppImage again with `--install`.
+- Tests: the pairing test checks again that the paired client is saved with the certificate it sent.
+
+## [0.2.3] - 2026-12-21
 
 ### Added
 
@@ -11,11 +24,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - `bins/` is no longer stored in git. The Linux AppImage and the macOS `.dmg` are downloaded from the GitHub releases.
-- All project files are now in English: code, comments and documentation. Subagent clones moved from `.ramas/` to `.tasks/`.
 
 ### Fixed
 
-- Linux and macOS: a command that launches Apollo (the virtual display helper, `swaymsg`, `xrandr` or `sudo pmset`) was sometimes reported as failed even though it had worked, because another part of Apollo collected its result first. On macOS, this could let the Mac sleep with the lid closed during a stream.
+- Linux and macOS: a command that Apollo launches (the virtual display helper, `swaymsg`, `xrandr` or `sudo pmset`) was sometimes reported as failed even though it had worked, because another part of Apollo collected its result first. On macOS, this could let the Mac sleep with the lid closed during a stream.
 - Linux: if the virtual display cannot be disconnected when the stream ends, Apollo retries on the next start. Before, it stayed connected and nothing retried it.
 - Linux: the virtual display helper, which runs as root with `sudo`, no longer looks up `bash` in the PATH of the caller. With a `sudo` that has no `secure_path`, a user program could get root without a password.
 
