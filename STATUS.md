@@ -73,6 +73,14 @@ Developed on branch `dev/macos-dmg` and merged into `master`. Isolated arm64 mac
 - `macos_build.sh env` was tested with an empty cache and with a download cut off on purpose.
 - Still need an HDR stream with this version (pending 10).
 
+## Linux equivalents of the macOS fixes, 2026-12-22
+
+**Status: merged into `staging`, for version 0.2.5. Not tested yet in a real stream.** Each macOS fix of `docs/audit-2026-12-21.md` was checked on Linux (section "Linux equivalents of the macOS fixes" there):
+
+- Fixed: `scripts/apollo-dev-build.sh package` needs `BUILD_VERSION` and a binary of that version (commit `0f9173cd`), and the stream ends if the display cannot be opened again for 20 s (commit `ad29034b`).
+- Not needed on Linux: findings 4, 5, 7, 14, 15, 17, 18 and 19.
+- In the `apollo-dev` container: 283 tests run, 281 pass and none fails (the 2 skipped ones need a GPU). What macOS and Windows compile did not change.
+
 ## Stays awake on charger, 2026-12-21
 
 **Status: published in version 0.2.2. Tested on 2026-12-21 on the real Mac:** with the charger and no stream, the lid was closed and the Mac stayed awake. The client connected without opening it, Apollo created the virtual display and the desktop was seen. Still need to test that, on battery, closing the lid puts the Mac to sleep.
@@ -167,7 +175,7 @@ Also changed: `MouseHIDTest` was removed (it was always skipped on Windows and L
 | System | Status |
 |---|---|
 | macOS | Done: no test fails (2026-12-22) |
-| Linux | Pending: run the whole suite on the other computer |
+| Linux | Done: no test fails (2026-12-22). 283 run and 281 pass; the 2 `EncoderTest` ones for NVENC and VAAPI are skipped because the container has no GPU |
 
 ## Development container
 
@@ -176,7 +184,7 @@ The `apollo-dev` container and its `apollo-dev:base` image were deleted when the
 ## Pending work
 
 1. Test on X11 (on niri over Wayland it already works).
-2. Linux: run the whole test suite. The 33 inherited tests were fixed on 2026-12-22 and have only run on macOS (see "Inherited tests").
+2. Done on 2026-12-22: the whole test suite also passes on Linux (see "Inherited tests").
 3. Optional: fix the dead capture URL in `metainfo.xml`, so the validation step passes.
 4. macOS: gamepad support. Today they do not work: the gamepad functions in `src/platform/macos/input.cpp` are not implemented. Sunshine added them in 2026 ([#5807](https://github.com/LizardByte/Sunshine/pull/5807)) with [libvirtualhid](https://github.com/LizardByte/libvirtualhid), but that route uses a separate paid-license service and an Apple entitlement (`com.apple.developer.hid.virtual.device`), which an app without an Apple developer account cannot have. Still need to assess whether there is another route.
 5. **Manual test pending** (macOS, version 0.1.1): confirm on the real Mac that the stream continues if the lid is closed right after plugging in or unplugging the charger. The fix compiles and passes its tests, but the failure cannot be simulated without closing the lid. Steps, to repeat several times because the failure did not always appear:
@@ -188,7 +196,7 @@ The `apollo-dev` container and its `apollo-dev:base` image were deleted when the
 8. **Manual test pending** (macOS, black screen): with the lid closed, disconnect and wait more than 5 minutes (Apollo removes the virtual display). Then connect without opening the lid: the stream must show the desktop. The log must say `A client connected with the lid closed: turning the displays on`, and `Display ... has no name` if the replacement display appears. Do it with the charger plugged in.
 9. **Manual test pending** (macOS, on battery): with the lid closed and no stream, unplug the charger. The Mac must go to sleep.
 10. **Manual test pending** (macOS, version 0.2.4): an HDR stream, with the lid open and closed. SDR with system audio was tested on 2026-12-22. Optional: a stream with a microphone in `audio_sink` (audit finding 19). A rejected HDR capture and a virtual display removed by macOS (findings 4 and 5) cannot be forced; if they happen, the log says `macOS rejected the HDR capture` or repeats `No real display to stream: using a virtual one` at most every 10 s.
-11. **Keyboard: Shift and the Windows key**: fixed on macOS for version 0.2.5, waiting for a test on the real Mac. The Linux part is pending, on the other computer. The tracking is in `docs/keyboard-2026-12-22.md`.
+11. **Keyboard: Shift and the Windows key**: fixed on macOS for version 0.2.5, waiting for a test on the real Mac. On Linux the code was checked again on 2026-12-22 and does not have these problems; a test on a real computer is pending (items 4 and 5). The tracking is in `docs/keyboard-2026-12-22.md`.
 
 ## Known limitations
 
