@@ -5,6 +5,7 @@
 #pragma once
 
 // standard includes
+#include <string>
 #include <unistd.h>
 #include <vector>
 
@@ -38,4 +39,19 @@ namespace platf {
    * @brief True when screen capture uses the Wayland backend (wlr-export-dmabuf).
    */
   bool wayland_capture_active();
+
+  /**
+   * @brief Whether a display name selects an output by its name, instead of by a plain index.
+   * @param name The display name, for example `HDMI-A-1` or `0`.
+   * @return True if the name has any character that is not a digit.
+   */
+  inline bool is_output_name(const std::string &name) {
+    for (char c : name) {
+      if (c < '0' || c > '9') {
+        return true;
+      }
+    }
+
+    return false;
+  }
 }  // namespace platf

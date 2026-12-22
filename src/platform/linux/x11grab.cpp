@@ -32,17 +32,6 @@
 
 using namespace std::literals;
 
-// A display name that is not a plain index selects an X11 output by its name
-static bool is_output_name(const std::string &name) {
-  for (char c : name) {
-    if (c < '0' || c > '9') {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 namespace platf {
   int load_xcb();
   int load_x11();
@@ -409,7 +398,7 @@ namespace platf {
       refresh();
 
       int streamedMonitor = -1;
-      const bool by_name = is_output_name(display_name);
+      const bool by_name = platf::is_output_name(display_name);
       if (!display_name.empty() && !by_name) {
         streamedMonitor = (int) util::from_view(display_name);
       }

@@ -23,6 +23,7 @@
 #include "src/config.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/platform/linux/misc.h"
 #include "src/round_robin.h"
 #include "src/utility.h"
 #include "src/video.h"
@@ -291,17 +292,6 @@ namespace platf {
       std::uint64_t prop_src_x, prop_src_y, prop_src_w, prop_src_h;
       std::uint32_t fb_id;
     };
-
-    // A display name that is not a plain index selects a connector by its kernel name
-    static bool is_output_name(const std::string &name) {
-      for (char c : name) {
-        if (c < '0' || c > '9') {
-          return true;
-        }
-      }
-
-      return false;
-    }
 
     // Kernel name of a connector, e.g. "HDMI-A-1", following drm_connector_enum_list
     std::string connector_kernel_name(const drmModeConnector *conn) {
@@ -635,7 +625,7 @@ namespace platf {
         delay = std::chrono::nanoseconds {1s} / config.framerate;
 
         int monitor_index = util::from_view(display_name);
-        const bool by_name = is_output_name(display_name);
+        const bool by_name = platf::is_output_name(display_name);
         int monitor = 0;
 
         fs::path card_dir {"/dev/dri"sv};
