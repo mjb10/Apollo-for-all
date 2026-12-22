@@ -25,7 +25,6 @@
   #include <src/platform/macos/virtual_display/virtual_display.h>
 
 using platf::vdisplay::request_t;
-using platf::vdisplay::session_t;
 namespace detail = platf::vdisplay::detail;
 
 /**
@@ -148,15 +147,6 @@ TEST(VirtualDisplayTest, ArrangeMissingPrimaryGivesEmpty) {
 }
 
 /**
- * @brief Requests with a zero width, height or refresh rate are rejected without creating anything.
- */
-TEST(VirtualDisplayTest, CreateRejectsZeroValues) {
-  EXPECT_FALSE(platf::vdisplay::create(request_t {"uid", "name", 0, 1080, 60000}).has_value());
-  EXPECT_FALSE(platf::vdisplay::create(request_t {"uid", "name", 1920, 0, 60000}).has_value());
-  EXPECT_FALSE(platf::vdisplay::create(request_t {"uid", "name", 1920, 1080, 0}).has_value());
-}
-
-/**
  * @brief Without a virtual display, nothing is active and the follow-related calls do nothing.
  */
 TEST(VirtualDisplayTest, NoDisplayMeansNoOp) {
@@ -165,7 +155,6 @@ TEST(VirtualDisplayTest, NoDisplayMeansNoOp) {
   platf::vdisplay::refresh();
   platf::vdisplay::set_client_connected(true);
   platf::vdisplay::set_client_connected(false);
-  platf::vdisplay::remove(session_t {});
   EXPECT_EQ(platf::vdisplay::active_display(), 0u);
 }
 
@@ -249,11 +238,11 @@ TEST(VirtualDisplayTest, OsBuildIsPlain) {
 }
 
 /**
- * @brief An invalid request does not change the status.
+ * @brief An invalid follow does not change the status.
  */
-TEST(VirtualDisplayTest, CreateRejectsZeroValuesKeepsStatus) {
+TEST(VirtualDisplayTest, InvalidFollowKeepsStatus) {
   const auto before = platf::vdisplay::status();
-  EXPECT_FALSE(platf::vdisplay::create(request_t {"uid", "name", 0, 1080, 60000}).has_value());
+  platf::vdisplay::follow(request_t {"uid", "name", 0, 1080, 60000});
   EXPECT_EQ(platf::vdisplay::status(), before);
 }
 
@@ -300,9 +289,9 @@ TEST(VirtualDisplayTest, CheckWithVerifiedBuildCreatesNothing) {
 }
 
 /**
- * @brief An invalid create after a verified check does not remove the state file.
+ * @brief An invalid follow after a verified check does not remove the state file.
  */
-TEST(VirtualDisplayTest, InvalidCreateKeepsVerification) {
+TEST(VirtualDisplayTest, InvalidFollowKeepsVerification) {
   const auto build = detail::os_build();
   ASSERT_FALSE(build.empty());
 
@@ -317,7 +306,7 @@ TEST(VirtualDisplayTest, InvalidCreateKeepsVerification) {
   }
   EXPECT_EQ(result, platf::vdisplay::status_e::ready);
 
-  EXPECT_FALSE(platf::vdisplay::create(request_t {"uid", "name", 0, 720, 60000}).has_value());
+  platf::vdisplay::follow(request_t {"uid", "name", 0, 720, 60000});
 
   std::error_code ec;
   EXPECT_TRUE(std::filesystem::exists(file, ec));

@@ -12,7 +12,6 @@
 // standard includes
 #include <cstdint>
 #include <filesystem>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,26 +59,6 @@ namespace platf::vdisplay {
     std::uint32_t refresh_millihz;  ///< e.g. 60000, 59940, 120000
     bool hdr = false;  ///< The client asked for HDR: the display is created with HDR headroom.
   };
-
-  /**
-   * @brief A virtual display that exists right now.
-   */
-  struct session_t {
-    std::uint32_t display_id {};  ///< CGDirectDisplayID.
-    std::string output_name;  ///< The display ID as text, as the capture code expects it.
-  };
-
-  /**
-   * @brief Create a virtual display for the request and make it the primary display.
-   *        Only one exists at a time: a previous one is removed first. Thread-safe.
-   * @return The session, or nullopt if it could not be created (the reason is logged).
-   */
-  std::optional<session_t> create(const request_t &request);
-
-  /**
-   * @brief Give the primary role back and remove the display. Does nothing if it is already gone.
-   */
-  void remove(const session_t &session);
 
   /**
    * @brief Start following the lid for an app that is being streamed: creates the virtual display now if it is needed,
