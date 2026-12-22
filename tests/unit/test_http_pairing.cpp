@@ -6,6 +6,7 @@
 #include "../tests_common.h"
 
 #include <src/config.h>
+#include <src/httpcommon.h>
 #include <src/nvhttp.h>
 
 #include <filesystem>
@@ -121,16 +122,37 @@ TEST_P(PairingTest, Run) {
   input.session->serverchallenge = input.override_server_challenge;
 
   // phase 4
-  // Let pairing save its state, but to a temporary file, so the test can read the certificate it stored
+  // Let pairing save its state, but to a temporary file, so the test can read the certificate it stored.
+  // Saving also reloads the state, which needs a valid server UUID. The guard restores all of it, even on an exception.
   const auto input_client_cert = input.session->client.cert;  // clientpairingsecret moves it
   const auto state_file = std::filesystem::temp_directory_path() / ("apollo-pairing-test-" + std::to_string(::getpid()) + ".json");
-  const auto previous_state_file = config::nvhttp.file_state;
+
+  struct state_guard_t {
+    explicit state_guard_t(std::filesystem::path file):
+        path(std::move(file)) {}
+
+    ~state_guard_t() {
+      config::sunshine.flags[config::flag::FRESH_STATE] = true;
+      config::nvhttp.file_state = file_state;
+      http::unique_id = unique_id;
+      http::uuid = uuid;
+      std::error_code ec;
+      std::filesystem::remove(path, ec);
+    }
+
+    std::filesystem::path path;
+    std::string file_state = config::nvhttp.file_state;
+    std::string unique_id = http::unique_id;
+    decltype(http::uuid) uuid = http::uuid;
+  } state_guard(state_file);
+
+  http::uuid = uuid_util::uuid_t::generate();
+  http::unique_id = http::uuid.string();
   config::nvhttp.file_state = state_file.string();
   config::sunshine.flags[config::flag::FRESH_STATE] = false;
   const auto paired_clients_before = get_all_clients().size();
   clientpairingsecret(*input.session, tree, input.client_pairing_secret);
   config::sunshine.flags[config::flag::FRESH_STATE] = true;
-  config::nvhttp.file_state = previous_state_file;
 
   bool cert_stored = false;
   if (std::ifstream in(state_file); in) {
@@ -139,8 +161,6 @@ TEST_P(PairingTest, Run) {
       cert_stored = cert_stored || device.value("cert", std::string {}) == input_client_cert;
     }
   }
-  std::error_code ec;
-  std::filesystem::remove(state_file, ec);
 
   ASSERT_EQ(tree.get<int>("root.paired") == 1, expected.phase_4_success);
 
