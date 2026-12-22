@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build Apollo inside the apollo-dev container (repo at /work/apollo, branch master) and package the AppImage into /out.
 # Usage: scripts/apollo-dev-build.sh libva|cmake|build|build-tests|test [gtest-filter]|package
-# For a versioned build, set BUILD_VERSION (for example BUILD_VERSION=0.2.4) for the cmake, build and package steps.
+# package needs BUILD_VERSION (for example BUILD_VERSION=0.2.5): set it for the cmake, build and package steps.
 # Install it in the container with: ln -sfn /work/apollo/scripts/apollo-dev-build.sh /opt/apollo-tools/build.sh
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -66,7 +66,16 @@ case "${1:-}" in
     ./test_sunshine --gtest_color=no ${2:+--gtest_filter="$2"}
     ;;
   package)
+    # Like macOS: never package a 0.0.0 AppImage by mistake
+    if [ -z "$BUILD_VERSION" ]; then
+      echo "package: set BUILD_VERSION (for example BUILD_VERSION=0.2.5) for the cmake, build and package steps" >&2
+      exit 1
+    fi
     cd build
+    if [ "$(readlink sunshine)" != "sunshine-$BUILD_VERSION" ]; then
+      echo "package: the binary is $(readlink sunshine), not sunshine-$BUILD_VERSION: run cmake and build again with BUILD_VERSION=$BUILD_VERSION" >&2
+      exit 1
+    fi
     rm -rf AppDir ./*.AppImage
     DESTDIR=AppDir cmake --install .   # install only; does not build the test target
     cp -f ../packaging/linux/AppImage/AppRun ./AppDir/
