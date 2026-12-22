@@ -126,6 +126,10 @@ Modes:
 
 linuxdeploy is never run as an AppImage: the host (NixOS) registers AppImages in binfmt_misc, and that interpreter does not exist in the container. The script extracts the squashfs of linuxdeploy and runs its `AppRun`.
 
+The script pins the version and the SHA-256 of everything it downloads (libva 2.24.1, linuxdeploy `1-alpha-20251107-1` and linuxdeploy-plugin-gtk at commit `7a3fbc31`) and checks them before use. A download goes to `<file>.tmp` and is renamed only after the check. To update one of them, change its URL and its hash together.
+
+For a versioned AppImage, set `BUILD_VERSION` (for example `BUILD_VERSION=0.2.4`) when running the `cmake`, `build` and `package` steps. Without it, the version is 0.0.0. When publishing, rename the output to `Apollo-Linux-x86_64-<version>.AppImage`.
+
 ## macOS build (.dmg)
 
 Apple Silicon (arm64) only. The Command Line Tools are enough, no Xcode needed. Everything is done by `scripts/macos_build.sh`:
@@ -255,15 +259,15 @@ Code in `src/platform/linux/virtual_display/`:
 
 | File | Function |
 |---|---|
-| `edid.{h,cpp}` | Generates an EDID 1.4 (CVT-RB v2 timings) with the client's exact resolution and refresh rate. The serial comes from the client's identity, so each client is "the same monitor" and the desktop remembers its layout. Validated with `edid-decode` (conformance PASS). |
+| `edid.{h,cpp}` | Generates an EDID 1.4 (CVT-RB v2 timings) with the client's exact resolution and refresh rate, as long as the pixel clock fits in 655.35 MHz. Above that (for example 3840x2160 at 120 Hz) the refresh rate is lowered until it fits, and Apollo logs a warning. The serial comes from the client's identity, so each client is "the same monitor" and the desktop remembers its layout. Validated with `edid-decode` (conformance PASS). |
 | `kms_connector.{h,cpp}` | Picks a free connector (priority HDMI > DVI > DP > VGA; skips eDP/LVDS and the NVIDIA proprietary driver). Writes the EDID to debugfs `edid_override` and forces the connector with sysfs `status`. |
-| `packaging/linux/virtual-display/apollo-vdisplay-helper` | Bash helper that runs as root through `sudo -n`. |
+| `packaging/linux/virtual-display/apollo-vdisplay-helper` | Bash helper that runs as root through `sudo -n`. `attach` refuses the connectors that `kms_connector.cpp` skips: internal or special types, and a connector with a monitor in use. A change to it reaches a computer only when the AppImage is installed again with `--install`. |
 | `compositor.{h,cpp}` | Detects the desktop (sway, Hyprland, niri, KDE, GNOME, X11). Creates native headless outputs on sway and Hyprland, and enables the output with the correct mode on niri, sway, Hyprland, KDE and X11 (xrandr). |
 | `virtual_display.{h,cpp}` | Facade with automatic selection: headless if available with Wayland capture, otherwise KMS connector, otherwise none. State file for cleanup after a crash: `$XDG_RUNTIME_DIR/apollo-vdisplay.state` if that directory is private; otherwise, `~/.config/sunshine/apollo-vdisplay.state`. |
 
 Other related points:
 
-- Capture accepts an output name (for example `HDMI-A-1`) besides the numeric index (wlgrab, kmsgrab, x11grab and `video.cpp`). An unknown name fails instead of falling back to another output, so the encoder probe picks one that can capture that GPU.
+- Capture accepts an output name (for example `HDMI-A-1`) besides the numeric index (wlgrab, kmsgrab, x11grab and `video.cpp`; the rule is `platf::is_output_name` in `src/platform/linux/misc.h`). An unknown name fails instead of falling back to another output, so the encoder probe picks one that can capture that GPU.
 - Configuration option `linux_virtual_display` (on by default): it is detected automatically and used on each stream. It can be turned off in Settings > Audio/Video.
 - The AppImage `--install` installs the helper in `/usr/local/libexec/apollo/` and a sudoers rule in `/etc/sudoers.d/apollo-vdisplay`. On NixOS it prints the `security.sudo.extraRules` snippet.
 
