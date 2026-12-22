@@ -4,14 +4,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.2.5] - Unreleased
 
+### Changed
+
+- Linux: `scripts/apollo-dev-build.sh package` needs `BUILD_VERSION` and a binary built with that version. Before, without it, it built a 0.0.0 AppImage with no warning.
+
 ### Fixed
+
+- Linux: if the display cannot be opened again for 20 s during a stream (for example, because the virtual display was disconnected), the stream ends, as on macOS. Before, Apollo retried forever and the client kept a frozen image.
 
 - macOS: releasing Shift, Control, Option or Command no longer repeats the key pressed before it. The most common case: after Shift+Enter, an extra Enter ran when Shift was released.
 - macOS: the Windows key of the client works as a full Command key. Moonlight must be set to send it: see "For MacOS" in the README.
 - macOS: Shift+click, Command+click and the other combinations of a modifier and a click work.
 - Windows: the display mode remapping entries that depend on the client FPS work again. Before, they never matched.
 - Web UI: the manual resolution, the manual refresh rate and the random MAC address of the virtual controller show their names. Before, they showed an internal key.
-- Tests: the 33 tests inherited from Sunshine that always failed now pass. The mouse test was removed. On macOS, the tests that need the Screen Recording permission are skipped when it is missing.
+- Tests: the 33 tests inherited from Sunshine that always failed now pass, on macOS and on Linux. The mouse test was removed. On macOS, the tests that need the Screen Recording permission are skipped when it is missing.
 - Documentation: `docs/configuration.md` describes 17 Apollo options that were missing.
 
 ## [0.2.4] - 2026-12-22
