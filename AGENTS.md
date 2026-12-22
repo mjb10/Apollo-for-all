@@ -1,63 +1,67 @@
 # AGENTS.md
 
-Guía para cualquier agente de IA que trabaje en este repositorio.
+Guide for any AI agent working in this repository.
 
-Las preferencias de cada computadora (por ejemplo, el idioma de las respuestas) van en `CLAUDE.local.md`, en la raíz del repo. Ese archivo está en `.gitignore`: no se sube y no lleva datos personales.
+Each computer's preferences (for example, the language of the replies) go in `CLAUDE.local.md`, at the root of the repo. That file is in `.gitignore`: it is not uploaded and contains no personal data.
 
-## Qué es el proyecto
+## Language
 
-**Apollo-for-all** es un fork de [ClassicOldSong/Apollo](https://github.com/ClassicOldSong/Apollo), que a su vez está basado en LizardByte Sunshine. Es un host de streaming de juegos autoalojado para los clientes Artemis y Moonlight.
+All project files are written in English: code, comments, messages, documentation (Markdown included), commit messages and branch names. Two exceptions stay in their own language: the web UI locale files (`src_assets/common/assets/web/public/assets/locale/*.json`) and the localized texts in the code (for example the Spanish prompt in `src/platform/macos/lid_permission.mm`). The language used to talk with the user is a per-computer preference in `CLAUDE.local.md`.
 
-- Lenguaje: C++20. Build con CMake + Ninja.
-- Interfaz web: Vue 3 + Vite (`src_assets/common/assets/web`).
-- Binario: `sunshine`.
-- Captura en Linux: `wlgrab` (Wayland, requiere `wlr-export-dmabuf`), `kmsgrab` (KMS, requiere `cap_sys_admin`), `x11grab` y NvFBC.
-- Encoders: NVENC (CUDA), VAAPI y software.
-- En Windows ya existe un display virtual (driver SudoVDA). Este fork agrega uno para Linux y otro para macOS (ver más abajo).
+## What the project is
 
-## Regla obligatoria: solo Docker
+**Apollo-for-all** is a fork of [ClassicOldSong/Apollo](https://github.com/ClassicOldSong/Apollo), which is based on LizardByte Sunshine. It is a self-hosted game streaming host for the Artemis and Moonlight clients.
 
-- **Todo** el desarrollo, los builds y las pruebas se hacen **solo dentro del contenedor Docker `apollo-dev`**.
-- **Nada se instala ni se compila en el host.**
-- La imagen `apollo-dev:base` (una sola capa, unos 6.6 GB, base `ubuntu:22.04`) se borró al terminar el trabajo de la pantalla virtual (2026-12-18). Para volver a trabajar, recrear el contenedor desde cero (ver "Recrear el contenedor desde cero").
+- Language: C++20. Build with CMake + Ninja.
+- Web UI: Vue 3 + Vite (`src_assets/common/assets/web`).
+- Binary: `sunshine`.
+- Linux capture: `wlgrab` (Wayland, requires `wlr-export-dmabuf`), `kmsgrab` (KMS, requires `cap_sys_admin`), `x11grab` and NvFBC.
+- Encoders: NVENC (CUDA), VAAPI and software.
+- On Windows a virtual display already exists (SudoVDA driver). This fork adds one for Linux and another one for macOS (see below).
 
-**Excepción: macOS.** Un binario de macOS no se puede compilar en Docker, porque los contenedores son Linux. El build de macOS corre en el host con `scripts/macos_build.sh`, que no instala nada fuera del repo: todas las dependencias van en `.cache/` (ver "Build de macOS (.dmg)"). La única excepción es el certificado de firma: se crea una sola vez y vive fuera del repo.
+## Mandatory rule: Docker only
 
-### Layout del contenedor
+- **All** development, builds and tests are done **only inside the Docker container `apollo-dev`**.
+- **Nothing is installed or compiled on the host.**
+- The image `apollo-dev:base` (a single layer, about 6.6 GB, based on `ubuntu:22.04`) was deleted when the virtual display work ended (2026-12-18). To work again, recreate the container from scratch (see "Recreate the container from scratch").
 
-| Ruta en el contenedor | Qué es |
+**Exception: macOS.** A macOS binary cannot be built in Docker, because containers are Linux. The macOS build runs on the host with `scripts/macos_build.sh`, which does not install anything outside the repo: all dependencies go in `.cache/` (see "macOS build (.dmg)"). The only exception is the signing certificate: it is created once and lives outside the repo.
+
+### Container layout
+
+| Path in the container | What it is |
 |---|---|
-| `/work/apollo` | Repo de trabajo (git, rama `master`). Siempre se queda en `master`. Su build dir es `build/`. |
-| `/opt/cuda` | CUDA 12.9, recortado a lo que necesita nvcc (bin, nvvm, include, cudart/cudadevrt). Ocupa unos 381 MB. `build/cuda` es un symlink a esta carpeta. |
-| `/opt/src/libva` | Fuentes de libva 2.24.1. |
-| `/opt/apollo-tools/build.sh` | Symlink a `/work/apollo/scripts/apollo-dev-build.sh`. |
-| `/src` | Repo del host montado en solo lectura. |
-| `/out` | Carpeta `bins/` del host, ignorada por git. Solo recibe el `.AppImage` final. |
+| `/work/apollo` | Working repo (git, branch `master`). It always stays on `master`. Its build dir is `build/`. |
+| `/opt/cuda` | CUDA 12.9, trimmed to what nvcc needs (bin, nvvm, include, cudart/cudadevrt). It takes about 381 MB. `build/cuda` is a symlink to this folder. |
+| `/opt/src/libva` | libva 2.24.1 sources. |
+| `/opt/apollo-tools/build.sh` | Symlink to `/work/apollo/scripts/apollo-dev-build.sh`. |
+| `/src` | Host repo, mounted read-only. |
+| `/out` | Host `bins/` folder, ignored by git. It only receives the final `.AppImage`. |
 
-El árbol `/build/apollo` ya no existe. Las listas de apt se borran para ahorrar disco: el script de build instala los paquetes que falten con `apt-get update` previo.
+The `/build/apollo` tree no longer exists. The apt lists are deleted to save disk space: the build script installs missing packages after running `apt-get update`.
 
-### Recrear el contenedor desde cero
+### Recreate the container from scratch
 
-Son los pasos que se usaron el 2026-12-18. No se volvieron a correr de punta a punta en una sola pasada: revisar cada paso al repetirlo.
+These are the steps used on 2026-12-18. They were not run end to end in one pass again: check each step when you repeat it.
 
 ```bash
-# 1. Contenedor base, con --init y los mismos montajes
+# 1. Base container, with --init and the same mounts
 docker run -d --init --name apollo-dev -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) \
   -v <repo>:/src:ro -v <repo>/bins:/out ubuntu:22.04 sleep infinity
-docker exec -it apollo-dev bash   # el resto se corre adentro
+docker exec -it apollo-dev bash   # the rest runs inside
 
-# 2. Herramientas mínimas y repo con submódulos
+# 2. Minimal tools and repo with submodules
 apt-get update && apt-get install -y git ca-certificates wget python3
 git config --global --add safe.directory '*'
 git clone --recurse-submodules /src /work/apollo
 
-# 3. Dependencias, Node y CUDA (linux_build.sh instala CUDA en build/cuda)
+# 3. Dependencies, Node and CUDA (linux_build.sh installs CUDA in build/cuda)
 cd /work/apollo
 export BRANCH=master BUILD_VERSION="" COMMIT=$(git rev-parse --short HEAD)
 bash scripts/linux_build.sh --step=deps --appimage-build --skip-cleanup --skip-package \
   --ubuntu-test-repo --sudo-off --publisher-name= --publisher-website= --publisher-issue-url=
 
-# 4. CUDA a /opt/cuda, recortado a lo que necesita nvcc
+# 4. CUDA to /opt/cuda, trimmed to what nvcc needs
 mv build/cuda /opt/cuda && ln -s /opt/cuda build/cuda
 cd /opt/cuda && rm -rf compute-sanitizer extras gds gds-* libnvvp nsight-compute-* \
   nsight-systems-* nsightee_plugins share src tools DOCS
@@ -65,43 +69,43 @@ cd targets/x86_64-linux/lib && rm -f libcublas* libcufft* libcurand* libcusolver
   libcusparse* libnpp* libnvjpeg* libnvblas* libnvrtc* libnvJitLink* libnvfatbin* \
   libcufile* libcuinj64* libaccinj64* libnvptxcompiler* libmetis*
 
-# 5. Script de build
+# 5. Build script
 mkdir -p /opt/apollo-tools
 ln -sfn /work/apollo/scripts/apollo-dev-build.sh /opt/apollo-tools/build.sh
 
-# 6. Build y AppImage
+# 6. Build and AppImage
 /opt/apollo-tools/build.sh libva
-/opt/apollo-tools/build.sh cmake     # la validación falla (URL muerta en metainfo.xml); el configure funciona
+/opt/apollo-tools/build.sh cmake     # the validation fails (dead URL in metainfo.xml); the configure works
 /opt/apollo-tools/build.sh build
 /opt/apollo-tools/build.sh package
 
-# 7. Limpieza, para ahorrar disco
+# 7. Cleanup, to save disk space
 apt-get clean && rm -rf /var/lib/apt/lists/* /root/.npm
 ```
 
-Después, si se quiere una imagen chica, aplanar como se explica en "Disco".
+After that, if you want a small image, flatten it as explained in "Disk".
 
-### Arrancar el contenedor desde `apollo-dev:base`
+### Start the container from `apollo-dev:base`
 
-Solo si la imagen existe (por ejemplo, después de aplanar).
+Only if the image exists (for example, after flattening).
 
 ```bash
 docker run -d --init --name apollo-dev -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v <repo>:/src:ro -v <repo>/bins:/out apollo-dev:base sleep infinity
 ```
 
-`--init` hace que PID 1 sea `docker-init`, que recoge los procesos zombis.
+`--init` makes PID 1 `docker-init`, which reaps zombie processes.
 
-### Disco
+### Disk
 
-El disco del host es limitado. Dentro del contenedor se guarda solo lo que necesita el build.
+The host disk is limited. Inside the container only what the build needs is kept.
 
-- Para achicar la imagen: limpiar dentro del contenedor, después `docker export apollo-dev | docker import --change 'CMD ["sleep","infinity"]' - apollo-dev:base`, recrear el contenedor con el comando de arriba y verificar. Recién entonces se hace `docker rmi` de la imagen anterior.
-- Si el host tiene menos de 20 GB libres, aplanar enseguida.
-- Nunca tocar imágenes Docker que no sean de `apollo-dev`.
+- To shrink the image: clean up inside the container, then `docker export apollo-dev | docker import --change 'CMD ["sleep","infinity"]' - apollo-dev:base`, recreate the container with the command above and verify. Only then run `docker rmi` on the previous image.
+- If the host has less than 20 GB free, flatten right away.
+- Never touch Docker images that are not from `apollo-dev`.
 
-## Build y AppImage
+## Build and AppImage
 
-Todo el build se hace dentro del contenedor con `scripts/apollo-dev-build.sh`. Dentro del contenedor, ese script está como `/opt/apollo-tools/build.sh`:
+The whole build is done inside the container with `scripts/apollo-dev-build.sh`. Inside the container, that script is at `/opt/apollo-tools/build.sh`:
 
 ```bash
 /opt/apollo-tools/build.sh libva
@@ -112,73 +116,73 @@ Todo el build se hace dentro del contenedor con `scripts/apollo-dev-build.sh`. D
 /opt/apollo-tools/build.sh package
 ```
 
-Modos:
+Modes:
 
-- `libva`: compila libva 2.24.1 con los backends DRM y X11. El FFmpeg precompilado enlaza libva-x11, y la libva 2.14 de Ubuntu 22.04 es demasiado vieja para los drivers actuales.
-- `cmake`: ejecuta `linux_build.sh --step=cmake` y `--step=validation`. La validación hoy falla porque una URL de captura de pantalla de `metainfo.xml` (upstream) ya no existe. El configure en sí funciona.
-- `build`: ejecuta `linux_build.sh --step=build`.
-- `build-tests` y `test [gtest-filter]`: los tests corren bajo Xvfb.
-- `package`: hace `cmake --install` en AppDir, agrega `AppRun`, un icono PNG de 256x256 como `.DirIcon`, y ejecuta linuxdeploy con el plugin gtk. Salida: `/out/Apollo-x86_64.AppImage`, con modo 755.
+- `libva`: builds libva 2.24.1 with the DRM and X11 backends. The prebuilt FFmpeg links libva-x11, and the libva 2.14 from Ubuntu 22.04 is too old for current drivers.
+- `cmake`: runs `linux_build.sh --step=cmake` and `--step=validation`. Validation fails today because a screenshot URL in `metainfo.xml` (upstream) no longer exists. The configure step itself works.
+- `build`: runs `linux_build.sh --step=build`.
+- `build-tests` and `test [gtest-filter]`: the tests run under Xvfb.
+- `package`: runs `cmake --install` into AppDir, adds `AppRun`, a 256x256 PNG icon as `.DirIcon`, and runs linuxdeploy with the gtk plugin. Output: `/out/Apollo-x86_64.AppImage`, mode 755.
 
-linuxdeploy nunca se ejecuta como AppImage: el host (NixOS) registra los AppImage en binfmt_misc, y ese intérprete no existe en el contenedor. El script extrae el squashfs de linuxdeploy y ejecuta su `AppRun`.
+linuxdeploy is never run as an AppImage: the host (NixOS) registers AppImages in binfmt_misc, and that interpreter does not exist in the container. The script extracts the squashfs of linuxdeploy and runs its `AppRun`.
 
-## Build de macOS (.dmg)
+## macOS build (.dmg)
 
-Solo Apple Silicon (arm64). Alcanza con las Command Line Tools, sin Xcode. Todo lo hace `scripts/macos_build.sh`:
+Apple Silicon (arm64) only. The Command Line Tools are enough, no Xcode needed. Everything is done by `scripts/macos_build.sh`:
 
 ```bash
-scripts/macos_build.sh cert        # una sola vez: crea el certificado de firma local
-scripts/macos_build.sh env         # micromamba + entorno conda-forge + miniupnpc, en .cache/
+scripts/macos_build.sh cert        # once: creates the local signing certificate
+scripts/macos_build.sh env         # micromamba + conda-forge environment + miniupnpc, in .cache/
 scripts/macos_build.sh submodules
 scripts/macos_build.sh cmake
 scripts/macos_build.sh build
-scripts/macos_build.sh package     # Apollo.app firmado y bins/Apollo-macos-arm64.dmg
-scripts/macos_build.sh all         # los cinco pasos en orden (no incluye `cert`)
-scripts/macos_build.sh test        # compila y corre los tests; acepta un filtro de GoogleTest
+scripts/macos_build.sh package     # signed Apollo.app and bins/Apollo-macos-arm64.dmg
+scripts/macos_build.sh all         # the five steps in order (does not include `cert`)
+scripts/macos_build.sh test        # builds and runs the tests; accepts a GoogleTest filter
 ```
 
-`cert` no forma parte de `all`. Se corre una vez antes de `package`.
+`cert` is not part of `all`. It is run once before `package`.
 
-Variables: `APOLLO_CACHE_DIR` (por defecto `<repo>/.cache`), `APOLLO_OUT_DIR` (por defecto `<repo>/bins`) y `APOLLO_SIGN_DIR` (por defecto `~/Library/Application Support/Apollo-for-all/signing`). Para compilar desde un clone (por ejemplo `.ramas/build-macos`), pasar `APOLLO_CACHE_DIR=<repo principal>/.cache`, así se reutiliza el entorno.
+Variables: `APOLLO_CACHE_DIR` (default `<repo>/.cache`), `APOLLO_OUT_DIR` (default `<repo>/bins`) and `APOLLO_SIGN_DIR` (default `~/Library/Application Support/Apollo-for-all/signing`). To build from a clone (for example `.tasks/build-macos`), pass `APOLLO_CACHE_DIR=<main repo>/.cache`, so the environment is reused.
 
-| Ruta | Qué es |
+| Path | What it is |
 |---|---|
-| `.cache/micromamba/` | Binario de micromamba, su caché de paquetes y `condarc` (solo conda-forge). |
-| `.cache/macos-env/` | Entorno conda-forge: cmake 3.x, ninja, pkg-config, openssl, opus, nodejs y zlib. miniupnpc se compila desde fuente (no está en conda-forge) y se instala ahí, estático. |
-| `.cache/src/` | Fuentes de miniupnpc. |
-| `build/stage/Applications/Apollo.app` | App armada por `package`, antes de entrar al `.dmg`. |
+| `.cache/micromamba/` | micromamba binary, its package cache and `condarc` (conda-forge only). |
+| `.cache/macos-env/` | conda-forge environment: cmake 3.x, ninja, pkg-config, openssl, opus, nodejs and zlib. miniupnpc is built from source (it is not in conda-forge) and installed there, static. |
+| `.cache/src/` | miniupnpc sources. |
+| `build/stage/Applications/Apollo.app` | App assembled by `package`, before it goes into the `.dmg`. |
 
-Decisiones y por qué:
+Decisions and why:
 
-- **PATH limpio**: el script usa solo `.cache/macos-env/bin` y las rutas del sistema, así no se cuelan herramientas de Homebrew, MacPorts ni nvm.
-- **`cmake<4`**: Boost 1.89, que se baja con FetchContent, no configura con CMake 4.x (error de `source_group` en `libs/locale`).
-- **OpenSSL fijado**: `third-party/Simple-Web-Server` fuerza el OpenSSL de Homebrew si existe. El script fija `OPENSSL_INCLUDE_DIR`, `OPENSSL_SSL_LIBRARY` y `OPENSSL_CRYPTO_LIBRARY` al entorno.
-- **`MACOS_LINK_DIRECTORIES`**: `cmake/compile_definitions/macos.cmake` agregaba `/opt/homebrew/lib`, `/opt/local/lib` y `/usr/local/lib`. Ahora se puede reemplazar, y el script pasa solo la `lib` del entorno. También se ignoran esos prefijos con `CMAKE_IGNORE_PREFIX_PATH`.
-- **Boost estático y sin ICU** en Boost.Locale. ICU igual entra como dylib, porque la usa `libpsl` (dependencia de libcurl).
-- **Assets en `/Applications`**: la ruta de los assets se fija al compilar (`/Applications/Apollo.app/Contents/Resources/assets`). La app solo funciona instalada en `/Applications`.
-- **Dylibs**: `package` copia a `Contents/Frameworks` las dylibs que no son del sistema y reescribe las referencias a `@executable_path/../Frameworks`. La libc++ siempre es la del sistema.
-- **Sin rutas personales**: el script compila con `-ffile-prefix-map`, para que la carpeta de compilación (que lleva el nombre de usuario) no quede dentro del binario. `package` falla si algún archivo de la app contiene la carpeta personal.
-- **Versión mínima**: el binario apunta a la versión de macOS de la máquina de build, y `LSMinimumSystemVersion` sale de `CMAKE_OSX_DEPLOYMENT_TARGET`.
-- Correr el binario (incluso `--version`) crea `~/.config/sunshine/`. En pruebas automáticas, usar solo `--help`.
-- **Firma**: macOS ata los permisos a la firma. Una firma ad-hoc cambia en cada build y obliga a dar los permisos de nuevo. Con el certificado local, el requisito designado incluye la versión: `identifier "io.github.apollo-for-all.apollo" and certificate leaf = H"..." and info[CFBundleShortVersionString] = "<versión>"`. Así cada versión nueva pide los permisos de nuevo, y recompilar la misma versión los conserva. El certificado es autofirmado, vence en diciembre de 2036, no está marcado como confiable y no sirve para distribuir la app. Está en un llavero aparte, que solo se agrega a la lista de búsqueda mientras se firma. Si el certificado no existe, `package` firma ad-hoc. No leer, copiar ni commitear esa carpeta: tiene la clave privada. Si se borra, hay que crear otro y volver a dar los permisos.
+- **Clean PATH**: the script uses only `.cache/macos-env/bin` and the system paths, so tools from Homebrew, MacPorts or nvm do not leak in.
+- **`cmake<4`**: Boost 1.89, which is downloaded with FetchContent, does not configure with CMake 4.x (`source_group` error in `libs/locale`).
+- **OpenSSL pinned**: `third-party/Simple-Web-Server` forces the Homebrew OpenSSL if it exists. The script pins `OPENSSL_INCLUDE_DIR`, `OPENSSL_SSL_LIBRARY` and `OPENSSL_CRYPTO_LIBRARY` to the environment.
+- **`MACOS_LINK_DIRECTORIES`**: `cmake/compile_definitions/macos.cmake` added `/opt/homebrew/lib`, `/opt/local/lib` and `/usr/local/lib`. It can now be replaced, and the script passes only the `lib` of the environment. Those prefixes are also ignored with `CMAKE_IGNORE_PREFIX_PATH`.
+- **Static Boost and no ICU** in Boost.Locale. ICU still comes in as a dylib, because `libpsl` (a libcurl dependency) uses it.
+- **Assets in `/Applications`**: the asset path is fixed at build time (`/Applications/Apollo.app/Contents/Resources/assets`). The app only works when installed in `/Applications`.
+- **Dylibs**: `package` copies the dylibs that are not from the system into `Contents/Frameworks` and rewrites the references to `@executable_path/../Frameworks`. libc++ is always the system one.
+- **No personal paths**: the script builds with `-ffile-prefix-map`, so the build folder (which carries the user name) does not end up inside the binary. `package` fails if any file in the app contains the personal folder.
+- **Minimum version**: the binary targets the macOS version of the build machine, and `LSMinimumSystemVersion` comes from `CMAKE_OSX_DEPLOYMENT_TARGET`.
+- Running the binary (even `--version`) creates `~/.config/sunshine/`. In automated tests, use only `--help`.
+- **Signature**: macOS ties permissions to the signature. An ad-hoc signature changes on every build and forces the permissions to be granted again. With the local certificate, the designated requirement includes the version: `identifier "io.github.apollo-for-all.apollo" and certificate leaf = H"..." and info[CFBundleShortVersionString] = "<version>"`. So each new version asks for the permissions again, and rebuilding the same version keeps them. The certificate is self-signed, expires in December 2036, is not marked as trusted and cannot be used to distribute the app. It is in a separate keychain, which is only added to the search list while signing. If the certificate does not exist, `package` signs ad-hoc. Do not read, copy or commit that folder: it holds the private key. If it is deleted, create another one and grant the permissions again.
 
-Los binarios no se guardan en git (`bins/` está en `.gitignore`): el `.dmg` y el AppImage se publican en los releases de GitHub. Compilar el `.dmg` desde el commit que se etiqueta, con el árbol limpio y `BRANCH=master BUILD_VERSION=<versión> COMMIT=<hash>`, para que la versión no salga como `0.0.0` ni `.dirty`. Antes de publicarlo, comprobar que no tenga datos personales. Al publicarlo, se renombra con la versión: `Apollo-macos-arm64-<versión>.dmg`. Cada `.dmg` nuevo lleva un número de versión nuevo.
+Binaries are not stored in git (`bins/` is in `.gitignore`): the `.dmg` and the AppImage are published in the GitHub releases. Build the `.dmg` from the commit being tagged, with a clean tree and `BRANCH=master BUILD_VERSION=<version> COMMIT=<hash>`, so the version does not come out as `0.0.0` or `.dirty`. Before publishing it, check that it has no personal data. When publishing, rename it with the version: `Apollo-macos-arm64-<version>.dmg`. Each new `.dmg` gets a new version number.
 
-Audio en macOS:
+Audio on macOS:
 
-- Con `audio_sink` vacío se usa un tap global (`setupSystemTap` en `src/platform/macos/av_audio.mm`); con un nombre se usa AVFoundation (`setupMicrophone`).
-- El código sale de Sunshine (#4209, #6213). Conviene mantenerlo parecido para traer arreglos futuros.
-- Si falta el permiso, Core Audio no da error: entrega silencio.
-- `APOLLO_PUBLIC_AUDIO_TAP=1` hace visible el tap en Configuración de Audio MIDI, para depurar.
+- With an empty `audio_sink`, a global tap is used (`setupSystemTap` in `src/platform/macos/av_audio.mm`); with a name, AVFoundation is used (`setupMicrophone`).
+- The code comes from Sunshine (#4209, #6213). Keep it similar, so future fixes can be brought in.
+- If the permission is missing, Core Audio gives no error: it delivers silence.
+- `APOLLO_PUBLIC_AUDIO_TAP=1` makes the tap visible in Audio MIDI Setup, for debugging.
 
-Captura de pantalla en macOS:
+Screen capture on macOS:
 
-- Usa ScreenCaptureKit (`src/platform/macos/sc_capture.{h,mm}`), adaptado de Sunshine (#5511, #6160, #6214). Conviene mantenerlo parecido para traer arreglos futuros.
-- `AVCaptureScreenInput` se quitó: necesita un contexto OpenGL, que macOS no dio para una pantalla virtual con la tapa cerrada, y no vuelve a mostrar el cursor después de que una app lo oculta (LizardByte/Sunshine#3433).
-- Con la pantalla quieta no llegan cuadros. `capture()` repite el último cada 16 ms.
-- Toda espera a macOS tiene un límite. Si la captura falla durante 20 s seguidos, termina el stream (`capture_retry.h`).
-- En macOS la captura y la codificación corren en el mismo hilo (`encode_run_sync` en `src/video.cpp`).
-- Sin el permiso de grabación de pantalla, Apollo arranca con "Unable to find display or encoder during startup" y el cliente recibe el error 503. Si la app figura activada y aun así falla, el permiso quedó atado a otra firma: `tccutil reset All io.github.apollo-for-all.apollo` y volver a darlo. Apollo ya hace ese reset solo cuando cambia la firma (ver "Permisos en macOS").
+- Uses ScreenCaptureKit (`src/platform/macos/sc_capture.{h,mm}`), adapted from Sunshine (#5511, #6160, #6214). Keep it similar, so future fixes can be brought in.
+- `AVCaptureScreenInput` was removed: it needs an OpenGL context, which macOS did not provide for a virtual display with the lid closed, and it does not show the cursor again after an app hides it (LizardByte/Sunshine#3433).
+- With a still screen no frames arrive. `capture()` repeats the last one every 16 ms.
+- Every wait on macOS has a limit. If the capture fails for 20 s in a row, the stream ends (`capture_retry.h`).
+- On macOS, capture and encoding run on the same thread (`encode_run_sync` in `src/video.cpp`).
+- Without the Screen Recording permission, Apollo starts with "Unable to find display or encoder during startup" and the client gets error 503. If the app shows as enabled and it still fails, the permission was tied to another signature: `tccutil reset All io.github.apollo-for-all.apollo` and grant it again. Apollo already does this reset by itself when the signature changes (see "Permissions on macOS").
 
 ## Permisos en macOS
 
