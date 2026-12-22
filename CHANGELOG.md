@@ -2,6 +2,14 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.5] - Unreleased
+
+### Fixed
+
+- macOS: releasing Shift, Control, Option or Command no longer repeats the key pressed before it. The most common case: after Shift+Enter, an extra Enter ran when Shift was released.
+- macOS: the Windows key of the client works as a full Command key. Moonlight must be set to send it: see "For MacOS" in the README.
+- macOS: Shift+click, Command+click and the other combinations of a modifier and a click work.
+
 ## [0.2.4] - 2026-12-22
 
 ### Changed
