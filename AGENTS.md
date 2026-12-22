@@ -184,129 +184,129 @@ Screen capture on macOS:
 - On macOS, capture and encoding run on the same thread (`encode_run_sync` in `src/video.cpp`).
 - Without the Screen Recording permission, Apollo starts with "Unable to find display or encoder during startup" and the client gets error 503. If the app shows as enabled and it still fails, the permission was tied to another signature: `tccutil reset All io.github.apollo-for-all.apollo` and grant it again. Apollo already does this reset by itself when the signature changes (see "Permissions on macOS").
 
-## Permisos en macOS
+## Permissions on macOS
 
-- Al abrir, Apollo compara la firma con la guardada en `~/.config/sunshine/macos_permissions`. Si cambió (pasa con cada versión nueva), corre `tccutil reset All io.github.apollo-for-all.apollo`, guarda la firma nueva y se vuelve a ejecutar. Lo hace en cada arranque, no solo cuando falta el permiso, porque macOS seguiría aceptando un permiso dado a una firma sin versión. Es una vez por firma.
-- Después pide el permiso de pantalla. Cuando el usuario lo da, Apollo se reinicia solo. Lo detecta un proceso aparte (`--screen-permission-check`), porque macOS no actualiza la respuesta en un proceso que ya preguntó. Hay un solo reinicio automático por apertura.
-- También pide accesibilidad, si falta y el mouse o el teclado están activados.
-- Solo actúa si la app se abrió como app (`getppid() == 1`), no desde una terminal.
-- Código: `src/platform/macos/permissions.{h,mm}`.
+- When opened, Apollo compares the signature with the one saved in `~/.config/sunshine/macos_permissions`. If it changed (this happens with every new version), it runs `tccutil reset All io.github.apollo-for-all.apollo`, saves the new signature and restarts itself. It does this on every launch, not only when the permission is missing, because macOS would keep accepting a permission granted to a signature without a version. It happens once per signature.
+- Then it asks for the Screen Recording permission. When the user grants it, Apollo restarts by itself. A separate process detects this (`--screen-permission-check`), because macOS does not update the answer in a process that already asked. There is only one automatic restart per launch.
+- It also asks for Accessibility, if it is missing and the mouse or keyboard are enabled.
+- It only acts if the app was opened as an app (`getppid() == 1`), not from a terminal.
+- Code: `src/platform/macos/permissions.{h,mm}`.
 
-## Mensajes de control dañados en macOS
+## Damaged control messages on macOS
 
-- Un mensaje de control que no se puede verificar ("Failed to verify tag") se descarta y se anota en el registro, en vez de cortar el stream. Un mensaje incompleto se trata igual. El stream solo se corta si fallan 20 seguidos (`control_errors.h`, y `src/stream.cpp` dentro de `#ifdef __APPLE__`).
-- No se sabe por qué llegan dañados. En Linux y Windows no cambia.
+- A control message that cannot be verified ("Failed to verify tag") is dropped and noted in the log, instead of ending the stream. An incomplete message is handled the same way. The stream is only cut if 20 fail in a row (`control_errors.h`, and `src/stream.cpp` inside `#ifdef __APPLE__`).
+- It is not known why they arrive damaged. On Linux and Windows nothing changes.
 
-## HDR en macOS
+## HDR on macOS
 
-- Cuándo hay HDR: el cliente lo pide (`dynamicRange`), macOS es 15 o posterior y la pantalla que se transmite admite HDR (su `maximumPotentialExtendedDynamicRangeColorComponentValue` es mayor que 1). Si no se cumple, el stream sigue en SDR. La pantalla de una MacBook Pro con pantalla XDR lo admite.
-- Captura: ScreenCaptureKit con `captureDynamicRange = SCCaptureDynamicRangeHDRCanonicalDisplay` y espacio de color `kCGColorSpaceITUR_2100_PQ` (propiedad `hdr` de `SCCapture`). Si macOS rechaza el HDR, la captura vuelve sola a SDR.
-- Conversión: si el cuadro no es 10 bits 4:2:0 con primarios BT.2020, transferencia PQ y matriz BT.2020, `hdr::converter_t` lo convierte en la GPU con `VTPixelTransferSession`. Si la conversión falla, se manda el cuadro original. El registro muestra una vez qué formato entrega macOS ("HDR capture delivers ...").
-- Metadatos (`get_hdr_metadata`): primarios BT.2020 y blanco D65, como en Windows; brillo máximo 1000 nits, mínimo 0,005 nits y 1000 nits de pantalla completa. Los valores del contenido (MaxCLL y MaxFALL) van en 0.
-- FFmpeg (`hevc_videotoolbox`) no escribe en el video los metadatos de mastering display ni de content light level; el cliente los recibe igual por el canal de control.
-- Pantalla virtual: si el cliente pide HDR, se crea con `transferFunction` = 1 en `CGVirtualDisplayMode` (inicializador sin documentar `initWithWidth:height:refreshRate:transferFunction:`, `detail::transfer_function`). Con ese valor la pantalla tiene margen HDR (EDR 5,0, probado el 2026-12-20 en macOS 15.8.3). Con 0, 2, 3 o 4 queda en SDR (EDR 1,0). El espacio de color sigue siendo sRGB. Si macOS no tiene ese inicializador, se crea en SDR. Cada stream nuevo crea la pantalla de nuevo, con el HDR que pidió ese cliente. El registro dice `HDR yes` o `HDR no` en la línea de la pantalla creada. Probado el 2026-12-20 en un stream real, con la tapa abierta y cerrada.
-- Código: `src/platform/macos/hdr.{h,mm}`, la propiedad `hdr` de `SCCapture` y `is_hdr()`/`get_hdr_metadata()` en `display.mm`.
-- Tests: `HdrTest` (9), solo funciones que no dependen de la pantalla. Probado el 2026-12-20 en un stream real, con la tapa abierta y cerrada.
-- Escritorio más oscuro en HDR: es normal, no es un error de Apollo. El contenido SDR va a un nivel fijo de blanco, por debajo del máximo de la pantalla del cliente (en Windows pasa lo mismo). El brillo se ajusta en la pantalla del cliente.
-- El pedido de HDR se lee al iniciar la app. Si se retoma una sesión, la pantalla virtual queda como estaba. Para cambiar el HDR, cerrar la app en Moonlight y volver a abrirla. Con la tapa cerrada, cerrar la app deja dormir a la Mac: abrir la tapa antes.
+- When HDR is used: the client asks for it (`dynamicRange`), macOS is 15 or later, and the display being streamed supports HDR (its `maximumPotentialExtendedDynamicRangeColorComponentValue` is greater than 1). If this is not met, the stream stays in SDR. The display of a MacBook Pro with an XDR display supports it.
+- Capture: ScreenCaptureKit with `captureDynamicRange = SCCaptureDynamicRangeHDRCanonicalDisplay` and color space `kCGColorSpaceITUR_2100_PQ` (`hdr` property of `SCCapture`). If macOS rejects HDR, the capture goes back to SDR by itself.
+- Conversion: if the frame is not 10-bit 4:2:0 with BT.2020 primaries, PQ transfer and BT.2020 matrix, `hdr::converter_t` converts it on the GPU with `VTPixelTransferSession`. If the conversion fails, the original frame is sent. The log shows once which format macOS delivers ("HDR capture delivers ...").
+- Metadata (`get_hdr_metadata`): BT.2020 primaries and D65 white, as on Windows; maximum brightness 1000 nits, minimum 0.005 nits and 1000 nits full-screen. The content values (MaxCLL and MaxFALL) are set to 0.
+- FFmpeg (`hevc_videotoolbox`) does not write the mastering display or content light level metadata into the video; the client receives them anyway through the control channel.
+- Virtual display: if the client asks for HDR, it is created with `transferFunction` = 1 in `CGVirtualDisplayMode` (undocumented initializer `initWithWidth:height:refreshRate:transferFunction:`, `detail::transfer_function`). With that value the display has HDR headroom (EDR 5.0, tested on 2026-12-20 on macOS 15.8.3). With 0, 2, 3 or 4 it stays in SDR (EDR 1.0). The color space is still sRGB. If macOS does not have that initializer, it is created in SDR. Each new stream creates the display again, with the HDR that client asked for. The log says `HDR yes` or `HDR no` on the line of the created display. Tested on 2026-12-20 in a real stream, with the lid open and closed.
+- Code: `src/platform/macos/hdr.{h,mm}`, the `hdr` property of `SCCapture` and `is_hdr()`/`get_hdr_metadata()` in `display.mm`.
+- Tests: `HdrTest` (9), only functions that do not depend on the display. Tested on 2026-12-20 in a real stream, with the lid open and closed.
+- A darker desktop in HDR: this is normal, it is not an Apollo bug. SDR content goes to a fixed white level, below the maximum of the client's display (on Windows it is the same). Brightness is adjusted on the client's display.
+- The HDR request is read when the app starts. If a session is resumed, the virtual display stays as it was. To change HDR, close the app in Moonlight and open it again. With the lid closed, quitting the app lets the Mac sleep: open the lid first.
 
-## Flujo de subagentes y clones
+## Subagent and clone workflow
 
-Un orquestador define tareas pequeñas y precisas. Los subagentes (Haiku) las implementan.
+An orchestrator defines small, precise tasks. The subagents (Haiku) implement them.
 
-1. Cada tarea tiene su propia carpeta `.ramas/tarea-<x>`, que es un **clone separado** del repo. La carpeta `.ramas/` está en `.gitignore`.
-2. Dentro del clone, el subagente cambia a su rama con `git switch -c tarea/<x>` y trabaja y commitea **solo** ahí.
-3. Los subagentes **nunca** tocan `/work/apollo` directamente, **nunca** cambian la rama de la copia principal (que siempre queda en `master`) y **nunca** hacen merge.
-4. El orquestador revisa el reporte y el diff de cada tarea. Después, en `/work/apollo`, trae la rama, hace merge a `master` con `--no-ff`, borra la rama y la carpeta del clone.
-5. El orquestador vigila que no queden subagentes colgados o zombis, y los cierra si hace falta.
-6. Los subagentes **nunca** desactivan ni eluden los hooks de git (`core.hooksPath`, `--no-verify`). Si un hook les bloquea algo, se detienen y lo reportan.
+1. Each task has its own folder `.tasks/<x>`, which is a **separate clone** of the repo. The `.tasks/` folder is in `.gitignore`.
+2. Inside the clone, the subagent switches to its branch with `git switch -c task/<x>` and works and commits **only** there.
+3. Subagents **never** touch `/work/apollo` directly, **never** change the branch of the main copy (which always stays on `master`) and **never** merge.
+4. The orchestrator reviews each task's report and diff. Then, in `/work/apollo`, it fetches the branch, merges into `master` with `--no-ff`, deletes the branch and the clone folder.
+5. The orchestrator watches that no subagents are left hung or zombie, and closes them if needed.
+6. Subagents **never** disable or bypass git hooks (`core.hooksPath`, `--no-verify`). If a hook blocks something, they stop and report it.
 
 ```bash
-git clone /work/apollo .ramas/tarea-<x>
-git -C .ramas/tarea-<x> switch -c tarea/<x>
-# el subagente trabaja y commitea dentro de .ramas/tarea-<x>
+git clone /work/apollo .tasks/<x>
+git -C .tasks/<x> switch -c task/<x>
+# the subagent works and commits inside .tasks/<x>
 cd /work/apollo
-git fetch .ramas/tarea-<x> tarea/<x>:tarea/<x>
-git merge --no-ff tarea/<x>
-git branch -d tarea/<x>
-rm -rf .ramas/tarea-<x>
+git fetch .tasks/<x> task/<x>:task/<x>
+git merge --no-ff task/<x>
+git branch -d task/<x>
+rm -rf .tasks/<x>
 ```
 
-## Reglas de código
+## Code rules
 
-- **Cada sistema operativo, independiente**: un cambio para un sistema no altera lo que compilan los demás. Va en `src/platform/<sistema>/` y en su archivo de CMake. Si hace falta tocar código compartido, va dentro de `#ifdef` de ese sistema. Para comprobarlo: `unifdef -U__APPLE__ <archivo>` (o la macro que corresponda) tiene que dar lo mismo antes y después del cambio. La web es común a los tres: lo de un sistema va detrás de una condición de plataforma (`platform === 'macos'`).
-- C++20, indentación de 2 espacios. El estilo está en `.clang-format` (en la raíz del repo).
-- Los builds usan `-DBUILD_WERROR=ON`: las advertencias son errores.
-- **Nueva opción de configuración**: hay que agregarla de forma consistente en todos estos lugares:
+- **Each operating system, independent**: a change for one system does not alter what the others compile. It goes in `src/platform/<system>/` and in its CMake file. If shared code must be touched, it goes inside an `#ifdef` for that system. To check it: `unifdef -U__APPLE__ <file>` (or the corresponding macro) must give the same result before and after the change. The web UI is shared by all three systems: anything for one system goes behind a platform condition (`platform === 'macos'`).
+- C++20, 2-space indentation. The style is in `.clang-format` (at the root of the repo).
+- Builds use `-DBUILD_WERROR=ON`: warnings are errors.
+- **New configuration option**: it must be added consistently in all of these places:
   1. `src/config.h`
-  2. `src/config.cpp` (campo del struct, inicializador posicional y parser)
+  2. `src/config.cpp` (struct field, positional initializer and parser)
   3. `src_assets/common/assets/web/config.html`
-  4. El archivo `.vue` de la pestaña correspondiente
+  4. The `.vue` file of the corresponding tab
   5. `docs/configuration.md`
   6. Locale `en.json`
 
-  `tests/integration/test_config_consistency.cpp` verifica esta consistencia.
-- Tests unitarios: GoogleTest, en `tests/unit`. Se detectan automáticamente.
-- Los tests exclusivos de Linux van envueltos en `#ifdef __linux__`.
+  `tests/integration/test_config_consistency.cpp` checks this consistency.
+- Unit tests: GoogleTest, in `tests/unit`. They are detected automatically.
+- Linux-only tests are wrapped in `#ifdef __linux__`.
 
-## Display virtual en Linux
+## Virtual display on Linux
 
-Código en `src/platform/linux/virtual_display/`:
+Code in `src/platform/linux/virtual_display/`:
 
-| Archivo | Función |
+| File | Function |
 |---|---|
-| `edid.{h,cpp}` | Genera un EDID 1.4 (timings CVT-RB v2) con la resolución y el refresh exactos del cliente. El serial sale de la identidad del cliente, así cada cliente es "el mismo monitor" y el escritorio recuerda su disposición. Validado con `edid-decode` (conformidad PASS). |
-| `kms_connector.{h,cpp}` | Elige un conector libre (prioridad HDMI > DVI > DP > VGA; omite eDP/LVDS y el driver propietario de NVIDIA). Escribe el EDID en `edid_override` de debugfs y fuerza el conector con `status` de sysfs. |
-| `packaging/linux/virtual-display/apollo-vdisplay-helper` | Helper en bash que corre como root mediante `sudo -n`. |
-| `compositor.{h,cpp}` | Detecta el escritorio (sway, Hyprland, niri, KDE, GNOME, X11). Crea salidas headless nativas en sway y Hyprland, y habilita la salida con el modo correcto en niri, sway, Hyprland, KDE y X11 (xrandr). |
-| `virtual_display.{h,cpp}` | Fachada con selección automática: headless si está disponible con captura Wayland, si no conector KMS, si no ninguno. Archivo de estado para limpiar tras un crash: `$XDG_RUNTIME_DIR/apollo-vdisplay.state` si ese directorio es privado; si no, `~/.config/sunshine/apollo-vdisplay.state`. |
+| `edid.{h,cpp}` | Generates an EDID 1.4 (CVT-RB v2 timings) with the client's exact resolution and refresh rate. The serial comes from the client's identity, so each client is "the same monitor" and the desktop remembers its layout. Validated with `edid-decode` (conformance PASS). |
+| `kms_connector.{h,cpp}` | Picks a free connector (priority HDMI > DVI > DP > VGA; skips eDP/LVDS and the NVIDIA proprietary driver). Writes the EDID to debugfs `edid_override` and forces the connector with sysfs `status`. |
+| `packaging/linux/virtual-display/apollo-vdisplay-helper` | Bash helper that runs as root through `sudo -n`. |
+| `compositor.{h,cpp}` | Detects the desktop (sway, Hyprland, niri, KDE, GNOME, X11). Creates native headless outputs on sway and Hyprland, and enables the output with the correct mode on niri, sway, Hyprland, KDE and X11 (xrandr). |
+| `virtual_display.{h,cpp}` | Facade with automatic selection: headless if available with Wayland capture, otherwise KMS connector, otherwise none. State file for cleanup after a crash: `$XDG_RUNTIME_DIR/apollo-vdisplay.state` if that directory is private; otherwise, `~/.config/sunshine/apollo-vdisplay.state`. |
 
-Otros puntos relacionados:
+Other related points:
 
-- La captura acepta un nombre de salida (por ejemplo `HDMI-A-1`) además del índice numérico (wlgrab, kmsgrab, x11grab y `video.cpp`). Un nombre desconocido falla en vez de caer a otra salida, así el sondeo de encoders elige uno que pueda capturar esa GPU.
-- Opción de configuración `linux_virtual_display` (activada por defecto): se detecta sola y se usa en cada stream. Se puede desactivar en Configuración > Audio/Video.
-- `--install` del AppImage instala el helper en `/usr/local/libexec/apollo/` y una regla de sudoers en `/etc/sudoers.d/apollo-vdisplay`. En NixOS imprime el fragmento de `security.sudo.extraRules`.
+- Capture accepts an output name (for example `HDMI-A-1`) besides the numeric index (wlgrab, kmsgrab, x11grab and `video.cpp`). An unknown name fails instead of falling back to another output, so the encoder probe picks one that can capture that GPU.
+- Configuration option `linux_virtual_display` (on by default): it is detected automatically and used on each stream. It can be turned off in Settings > Audio/Video.
+- The AppImage `--install` installs the helper in `/usr/local/libexec/apollo/` and a sudoers rule in `/etc/sudoers.d/apollo-vdisplay`. On NixOS it prints the `security.sudo.extraRules` snippet.
 
-## Display virtual en macOS
+## Virtual display on macOS
 
-Código en `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_client_connected`, `refresh`, `create`, `remove`, `active_display`, `check`). Lo usa `src/process.cpp` dentro de `#ifdef __APPLE__` y `src/platform/macos/input.cpp`.
+Code in `src/platform/macos/virtual_display/` (`follow`, `unfollow`, `set_client_connected`, `refresh`, `create`, `remove`, `active_display`, `check`). Used by `src/process.cpp` inside `#ifdef __APPLE__` and `src/platform/macos/input.cpp`.
 
-- Regla de decisión en `detail::wants_virtual`: con la tapa abierta nunca se crea la pantalla virtual. Con la tapa cerrada, solo si no hay otro monitor. En una Mac sin tapa, solo si no hay ningún monitor.
-- Pantalla de reemplazo: con la Mac despierta, la tapa cerrada y ninguna pantalla encendida, macOS muestra una pantalla sin nombre (`NSScreen.localizedName` vacío) que no da imagen. No cuenta como monitor (`display_info_t::unnamed`). Una pantalla que `NSScreen` todavía no conoce sí cuenta, porque puede ser un monitor recién enchufado. Al conectarse un cliente con la tapa cerrada, Apollo enciende las pantallas (`power::wake_display()`).
-- La decide un hilo propio, no el stream. Así el escritorio real vuelve aunque el stream se trabe.
-- `active_display()` se publica cuando la pantalla está conectada y con su modo. La captura espera hasta 3 s a que ScreenCaptureKit la ofrezca.
-- macOS actualiza la lista de pantallas de un proceso solo si su hilo principal atiende eventos de AppKit. Si no, la segunda pantalla virtual no aparece en `CGGetOnlineDisplayList`, aunque otros procesos la vean. Por eso `mainThreadLoop` llama siempre a `platf::ui::process_events()`, y un programa de prueba tiene que hacer lo mismo.
-- El orden al quitarla importa: primero se quita la pantalla y después se suelta el pedido de no dormir.
-- `src/platform/macos/power.{h,mm}` maneja la tapa y el sueño, y el proceso guardián (`--lid-guardian`) restaura el sueño normal si Apollo se cae.
-- El pedido al kernel de no dormir no se refleja en `AppleClamshellCausesSleep`. Por eso solo se comprueba cerrando la tapa.
-- `package` reescribe en las dylibs la ruta del entorno de build (`relocate_dylibs`).
-- Usa la clase privada `CGVirtualDisplay`, cargada por `NSClassFromString`. Cualquier fallo se loguea y se sigue con la pantalla configurada.
-- `vendorID` y `serialNum` no pueden ser 0. El serial sale de la identidad del cliente, igual que en Linux.
-- Los cambios de disposición usan `kCGConfigureForAppOnly`, así macOS los deshace si Apollo termina.
-- La pantalla pertenece al proceso, por eso no hace falta archivo de estado.
-- Los tests unitarios cubren solo las funciones puras, porque crear una pantalla cambia el escritorio de quien los corre.
-- Después de aplicar un modo hay que verificarlo: macOS puede elegir otro (con 3840x2160 sin Retina eligió 1920x1080). Por eso `create` comprueba los píxeles y, si no coinciden, elige el modo de forma explícita.
-- `CGDisplayIsOnline` devuelve -1, y no 0, para un ID que no existe. Para saber si una pantalla sigue ahí hay que mirar `CGGetOnlineDisplayList`.
-- Para pruebas reales con una app suelta que necesita el permiso de grabación de pantalla, ponerla en `.cache/` y no en `/tmp`: macOS no reconoce las apps en carpetas temporales y Ajustes no puede guardarles el permiso. Esas apps de prueba se firman ad-hoc: recompilarlas cambia la firma, y hay que volver a dar el permiso.
-- Las pruebas con una app suelta abierta con `open` no pueden escribir en archivos creados antes desde la terminal: hay que borrarlos primero.
-- Revisión al arrancar (`check`, llamada desde `src/main.cpp`): crea la pantalla de prueba solo si cambió la versión de compilación de macOS respecto de la guardada en `~/.config/sunshine/macos_vdisplay_check` (borrar ese archivo fuerza la prueba). El estado llega a la web en `macosVdisplayStatus` de `/api/config` y `config.html` lo borra antes de guardar. Una falla al crear la pantalla, en la prueba o en un stream, borra ese archivo, y el próximo arranque vuelve a probar.
-- Permiso de administrador: con la tapa cerrada y sin cargador, `powerd` borra al desenchufar la marca del kernel que usa `prevent_lid_sleep`, y la Mac se duerme en el acto. Sin privilegios no hay forma de evitarlo. Por eso `power::block_sleep` usa `pmset -a disablesleep`, que requiere el permiso de administrador de `src/platform/macos/lid_permission.{h,mm}`.
-- La contraseña la pide la ventana de macOS, una sola vez; Apollo no la ve. Instala `/etc/sudoers.d/apollo-lid-<uid>`, que deja correr sin contraseña solo `/usr/bin/pmset -a disablesleep 1` y `... 0`.
-- `disablesleep` solo se activa con un stream en uso y la tapa cerrada, o con el cargador y la tapa cerrada (`macos_stay_awake_on_charger`), y nunca con batería en 5% o menos. Como queda guardado en el sistema aunque se reinicie la Mac, antes se crea `~/.config/sunshine/macos_sleep_blocked`. La borran el fin del stream, abrir la tapa, el proceso guardián y el arranque siguiente de Apollo.
-- Nunca correr en pruebas automáticas el binario con `--lid-permission` (abre la ventana de contraseña) ni llamar a `block_sleep`.
-- `powerd` borra la marca del kernel al enchufar y al desenchufar el cargador, por eso se renueva en cada pasada (250 ms). Si la Mac queda despierta a medias (`power::fully_awake()` da false), una pantalla virtual creada en ese estado nunca da imagen: hay que despertar la Mac y crearla de nuevo.
-- HDR: `transferFunction` = 1 en el modo le da margen HDR (EDR 5,0, probado el 2026-12-20 en macOS 15.8.3). Es una propiedad sin documentar: puede cambiar con una actualización de macOS.
-- **Con el cargador**: con el cargador enchufado y Apollo abierto, la Mac no se duerme, aunque la tapa esté cerrada y no haya stream; las pantallas se apagan igual. Con batería, cerrar la tapa la duerme como siempre. Un hilo propio (`src/platform/macos/standby.{h,mm}`) revisa cada 250 ms el cargador (`power::on_charger`) y llama a `power::stay_awake_on_charger`. En `power.mm` ese pedido se combina con el del stream: la Mac queda despierta si cualquiera lo pide. Usa la marca del kernel, `pmset -a disablesleep` con la tapa cerrada y una aserción `PreventUserIdleSystemSleep` para la inactividad con la tapa abierta. Opción `macos_stay_awake_on_charger`, activada por defecto.
+- Decision rule in `detail::wants_virtual`: with the lid open, the virtual display is never created. With the lid closed, only if there is no other monitor. On a Mac without a lid, only if there is no monitor at all.
+- Replacement display: with the Mac awake, the lid closed and no display on, macOS shows an unnamed display (empty `NSScreen.localizedName`) that shows no image. It does not count as a monitor (`display_info_t::unnamed`). A display that `NSScreen` does not know yet does count, because it may be a monitor just plugged in. When a client connects with the lid closed, Apollo turns the displays on (`power::wake_display()`).
+- A dedicated thread decides this, not the stream. That way the real desktop comes back even if the stream hangs.
+- `active_display()` is published when the display is connected and has its mode. Capture waits up to 3 s for ScreenCaptureKit to offer it.
+- macOS updates a process's display list only if its main thread handles AppKit events. Otherwise, the second virtual display does not appear in `CGGetOnlineDisplayList`, even though other processes see it. That is why `mainThreadLoop` always calls `platf::ui::process_events()`, and a test program must do the same.
+- The order when removing it matters: first remove the display, then release the no-sleep request.
+- `src/platform/macos/power.{h,mm}` handles the lid and sleep, and the guardian process (`--lid-guardian`) restores normal sleep if Apollo crashes.
+- The kernel no-sleep request is not reflected in `AppleClamshellCausesSleep`. So it is only checked by closing the lid.
+- `package` rewrites the build environment path in the dylibs (`relocate_dylibs`).
+- Uses the private class `CGVirtualDisplay`, loaded by `NSClassFromString`. Any failure is logged and the configured display is kept.
+- `vendorID` and `serialNum` cannot be 0. The serial comes from the client's identity, as on Linux.
+- Layout changes use `kCGConfigureForAppOnly`, so macOS undoes them if Apollo exits.
+- The display belongs to the process, so no state file is needed.
+- Unit tests cover only the pure functions, because creating a display changes the desktop of whoever runs them.
+- After applying a mode it must be verified: macOS may pick another one (with 3840x2160 non-Retina it picked 1920x1080). So `create` checks the pixels and, if they do not match, picks the mode explicitly.
+- `CGDisplayIsOnline` returns -1, not 0, for an ID that does not exist. To know whether a display is still there, check `CGGetOnlineDisplayList`.
+- For real tests with a standalone app that needs the Screen Recording permission, put it in `.cache/` and not in `/tmp`: macOS does not recognize apps in temporary folders and System Settings cannot save the permission for them. These test apps are signed ad-hoc: rebuilding them changes the signature, and the permission must be granted again.
+- Tests with a standalone app opened with `open` cannot write to files created earlier from the terminal: delete them first.
+- Startup check (`check`, called from `src/main.cpp`): creates the test display only if the macOS build version changed from the one saved in `~/.config/sunshine/macos_vdisplay_check` (deleting that file forces the test). The status reaches the web UI in `macosVdisplayStatus` of `/api/config`, and `config.html` deletes it before saving. A failure to create the display, in the test or in a stream, deletes that file, and the next launch tests again.
+- Administrator permission: with the lid closed and no charger, `powerd` clears the kernel flag used by `prevent_lid_sleep` when the charger is unplugged, and the Mac sleeps right away. Without privileges there is no way to avoid it. So `power::block_sleep` uses `pmset -a disablesleep`, which requires the administrator permission from `src/platform/macos/lid_permission.{h,mm}`.
+- The password is requested by the macOS window, only once; Apollo does not see it. It installs `/etc/sudoers.d/apollo-lid-<uid>`, which lets only `/usr/bin/pmset -a disablesleep 1` and `... 0` run without a password.
+- `disablesleep` is only turned on with a stream in use and the lid closed, or with the charger and the lid closed (`macos_stay_awake_on_charger`), and never with battery at 5% or less. Since it stays in the system even after a reboot, `~/.config/sunshine/macos_sleep_blocked` is created first. It is deleted at the end of the stream, when the lid is opened, by the guardian process and at the next Apollo launch.
+- Never run the binary with `--lid-permission` (it opens the password window) or call `block_sleep` in automated tests.
+- `powerd` clears the kernel flag when the charger is plugged in and unplugged, so it is renewed on every pass (250 ms). If the Mac is only partly awake (`power::fully_awake()` returns false), a virtual display created in that state never shows an image: wake the Mac and create it again.
+- HDR: `transferFunction` = 1 on the mode gives HDR headroom (EDR 5.0, tested on 2026-12-20 on macOS 15.8.3). It is an undocumented property: it may change with a macOS update.
+- **With the charger**: with the charger plugged in and Apollo open, the Mac does not sleep, even with the lid closed and no stream; the displays turn off anyway. On battery, closing the lid puts it to sleep as usual. A dedicated thread (`src/platform/macos/standby.{h,mm}`) checks the charger every 250 ms (`power::on_charger`) and calls `power::stay_awake_on_charger`. In `power.mm` this request is combined with the stream's: the Mac stays awake if either one asks. It uses the kernel flag, `pmset -a disablesleep` with the lid closed, and a `PreventUserIdleSystemSleep` assertion for idleness with the lid open. Option `macos_stay_awake_on_charger`, on by default.
 
-## Secretos
+## Secrets
 
-- **Nunca** leer ni copiar secretos (`.env`, claves, tokens, credenciales) a la sesión, a archivos o a commits.
-- Si un comando o una herramienta bloquea el acceso a un secreto, no lo esquivar por otro camino: informar al usuario.
-- Antes de un push, revisar que los commits nuevos no tengan datos personales (nombre de usuario, rutas `/Users/...` o `/home/...`, correo, IP) en los archivos, los mensajes, el autor ni los binarios. Al mergear entra todo el historial de la rama, no solo el estado final.
-- Autor de los commits: usar la dirección `noreply` de GitHub, no un correo personal.
+- **Never** read or copy secrets (`.env`, keys, tokens, credentials) into the session, into files or into commits.
+- If a command or a tool blocks access to a secret, do not get around it by another route: inform the user.
+- Before a push, check that the new commits have no personal data (user name, paths `/Users/...` or `/home/...`, email, IP) in the files, the messages, the author or the binaries. When merging, the whole history of the branch comes in, not only the final state.
+- Commit author: use GitHub's `noreply` address, not a personal email.
 
-## Referencias
+## References
 
-- `STATUS.md`: estado actual y tablero de tareas.
-- `CHANGELOG.md`: cambios por publicar.
-- `DOCKER_README.md`: notas del entorno Docker del repo.
+- `STATUS.md`: current status and task board.
+- `CHANGELOG.md`: changes to be published.
+- `DOCKER_README.md`: notes about the repo's Docker environment.
