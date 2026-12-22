@@ -132,6 +132,11 @@ namespace platf::permissions {
   }
 
   void restart_when_granted() {
+    // Only when opened as an app: started from a terminal, it must not restart by itself.
+    if (getppid() != 1) {
+      return;
+    }
+
     // Only one automatic restart per launch, so a permission that is not applied does not loop forever
     if (getenv(restarted_env) != nullptr) {
       unsetenv(restarted_env);
