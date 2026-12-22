@@ -1,6 +1,6 @@
 /**
  * @file tests/unit/platform/macos/test_encode_wait.mm
- * @brief Unit test for src/platform/macos/encode_wait.cpp.
+ * @brief Unit tests for src/platform/macos/encode_wait.{h,cpp}.
  *        It encodes empty images: no screen capture and no permission needed.
  */
 
@@ -8,13 +8,50 @@
 #ifdef __APPLE__
 
   // standard includes
+  #include <algorithm>
   #include <atomic>
+  #include <chrono>
 
   // platform includes
   #include <VideoToolbox/VideoToolbox.h>
 
+  // local includes
+  #include <src/platform/macos/encode_wait.h>
+
   // test includes
   #include "../../../tests_common.h"
+
+  using namespace std::literals;
+
+  namespace {
+    // Adds one second of frames that keep the encoder busy for `busy` each. They are not encoded: the time is made up.
+    void add_second(platf::encode_pacer_t &pacer, platf::encode_pacer_t::clock::time_point &now, int fps, std::chrono::nanoseconds busy) {
+      for (int frame = 0; frame < fps; ++frame) {
+        pacer.add(now, now + busy, fps);
+        now += std::max<std::chrono::nanoseconds>(busy, 1'000'000'000ns / fps);
+      }
+    }
+  }  // namespace
+
+  TEST(EncodeWaitTest, NoFrameWaitsWhileTheEncoderKeepsUp) {
+    platf::encode_pacer_t pacer;
+    platf::encode_pacer_t::clock::time_point now {1h};
+    for (int second = 0; second < 10; ++second) {
+      add_second(pacer, now, 144, 5600us);
+    }
+    EXPECT_FALSE(pacer.one_waits);
+  }
+
+  TEST(EncodeWaitTest, OneFrameWaitsWhenTheEncoderIsAtItsLimit) {
+    platf::encode_pacer_t pacer;
+    platf::encode_pacer_t::clock::time_point now {1h};
+    add_second(pacer, now, 144, 8900us);
+    EXPECT_TRUE(pacer.one_waits);
+
+    // It stays so: the packets of FFmpeg cannot catch up
+    add_second(pacer, now, 144, 2ms);
+    EXPECT_TRUE(pacer.one_waits);
+  }
 
   // Without the wait, the callback runs some milliseconds after the call returns.
   TEST(EncodeWaitTest, FrameIsDoneWhenTheCallReturns) {
