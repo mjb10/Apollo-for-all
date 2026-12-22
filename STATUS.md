@@ -14,7 +14,7 @@ Developed on branch `dev/macos-dmg` and merged into `master`. Isolated arm64 mac
 - **Startup check**: tested on 2026-12-20 with a test app that uses the same `virtual_display.mm`. The first time it takes 0.16 s, creates a single 1280x720 display and does not change the main one; later runs create nothing. With a simulated update it tests again; with a simulated failure it reports `failed`, deletes the file and recovers when the failure goes away; if the function is missing it reports `unavailable`. In the web UI, the `failed` and `unavailable` notices appear on the home page and in Audio/Video, `ready` only in Audio/Video, and nothing appears with `unknown`, on Linux or Windows. Not tested: full Apollo starting with the check (the app was not installed) and a real macOS update.
 - **New version notice**: on macOS the home page does not query GitHub or offer versions of the original Apollo, and the option to report pre-release versions is not shown. Checked with the compiled web files and a test server; on Linux and Windows it stays the same.
 - **Permissions**: the automatic reset was tested on 2026-12-20 with a separate app that uses the same `permissions.mm` (four cases: first time, no changes, new signature and opened from a terminal). It only touched its own permissions. The administrator window worked in the real app. Not tested: the automatic restart when the permission is granted.
-- **macOS tests**: the 4 in `KeyEventTest`, the 17 in `VirtualDisplayTest`, the 16 in `PowerTest`, the 5 in `CaptureRetryTest`, the 5 in `SCCaptureTest`, the 18 in `PermissionsTest`, the 16 in `LidPermissionTest` and the 5 in `ControlErrorsTest` pass. Of the rest, 195 pass and 33 fail, the same inherited Sunshine failures as on Linux. The 27 in `AVAudioTest` were not run again, because that code has not changed since they passed. `AudioTest`, `EncoderTest` and `MouseHIDTest` were not run, because they ask for screen permissions.
+- **macOS tests** (2026-12-22, commit `2e295f19`): none fail. The 102 macOS tests pass, and so do 229 of the rest and 22 audio tests that need no hardware. The 6 in `AudioTest` and `EncoderTest` are skipped, because the test program does not have the Screen Recording permission. The tests in `AVAudioTest` that need audio hardware were not run.
 - **Smoke test**: `--help` works.
 - **Real test**: on 2026-12-20 the user installed the app and used it with Moonlight on Linux. With the lid open it worked: real desktop image, system audio, mouse and keyboard. When the lid was closed, the virtual display was created and the Mac stayed awake, but capture failed for 8 s (`CGLChoosePixelFormat() returned NULL`) and the connection dropped; when opened, the real desktop came back fine. After reconnecting, the cursor was not visible in the stream. This `.dmg` changes the capture to fix both things; confirming the cursor is still pending. With the new capture, the virtual display with the lid closed worked. There were two drops: one when unplugging the charger (the Mac went to sleep) and another at 3 minutes, due to a damaged control message. Both are fixed. With the fix, a stream lasted more than 10 minutes with the lid closed and the sleep block active. Still need to confirm it holds when the charger is unplugged.
 
@@ -121,7 +121,7 @@ All tasks (A to O) are merged into `master`. Their branches and clones were dele
 ### Results
 
 - **Build**: OK (master at commit `3874a06`, before the documentation tasks).
-- **Tests**: 275 run, 242 pass and 33 fail. The 33 failures are inherited upstream Sunshine tests that Apollo never updated; this work did not cause them:
+- **Tests**: 275 run, 242 pass and 33 fail. The 33 failures are inherited upstream Sunshine tests that Apollo never updated; this work did not cause them. They were fixed on 2026-12-22 (see "Inherited tests"). The causes were:
   - `DisplayDeviceConfigTest` (28): Apollo stores refresh rates in millihertz, and the tests expect hertz.
   - `ConfigConsistencyTest` (2): Apollo options missing from `docs/configuration.md` and `en.json`, and order differences caused by `isolated_virtual_display_option`.
   - `MdnsInstanceNameTest` (3): the tests expect "Sunshine" and Apollo returns "Apollo".
@@ -152,6 +152,23 @@ All tasks (A to O) are merged into `master`. Their branches and clones were dele
 | O1. Final status | `tarea/o1-status` | Merged into master | `STATUS.md` with the finished work and the niri test. |
 | O2. Container recipe | `tarea/o2-agents` | Merged into master | `AGENTS.md` explains how to recreate the container from scratch. |
 
+## Inherited tests
+
+The 33 upstream Sunshine tests that always failed were fixed on 2026-12-22, on `staging`:
+
+| Tests | Cause | What was done |
+|---|---|---|
+| `DisplayDeviceConfigTest` (28) | Apollo stores the client frame rate in millihertz | They had found a real error: the display mode remapping entries never matched by FPS. Fixed in `src/display_device.cpp`, and the tests now pass millihertz. It only changes Windows, the only system where Apollo applies those entries. Not tested on Windows. |
+| `MdnsInstanceNameTest` (3) | They expected the name "Sunshine" | They now expect "Apollo". |
+| `ConfigConsistencyTest` (2) | 16 options missing from `docs/configuration.md`, labels missing from `en.json`, and a different order | Documented those options and `server_cmd`, which the test did not check. Added the labels of 3 options to the web UI. Same order in `config.html` and the documentation. |
+
+Also changed: `MouseHIDTest` was removed (it was always skipped on Windows and Linux, and on macOS it would move the real pointer), and on macOS `AudioTest` and `EncoderTest` are skipped when the Screen Recording permission is missing, instead of failing and opening the permission dialog.
+
+| System | Status |
+|---|---|
+| macOS | Done: no test fails (2026-12-22) |
+| Linux | Pending: run the whole suite on the other computer |
+
 ## Development container
 
 The `apollo-dev` container and its `apollo-dev:base` image were deleted when the work finished (2026-12-18). To build again, recreate it from scratch: see `AGENTS.md`, section "Recreate the container from scratch".
@@ -159,7 +176,7 @@ The `apollo-dev` container and its `apollo-dev:base` image were deleted when the
 ## Pending work
 
 1. Test on X11 (on niri over Wayland it already works).
-2. Optional: update the 33 failing upstream tests.
+2. Linux: run the whole test suite. The 33 inherited tests were fixed on 2026-12-22 and have only run on macOS (see "Inherited tests").
 3. Optional: fix the dead capture URL in `metainfo.xml`, so the validation step passes.
 4. macOS: gamepad support. Today they do not work: the gamepad functions in `src/platform/macos/input.cpp` are not implemented. Sunshine added them in 2026 ([#5807](https://github.com/LizardByte/Sunshine/pull/5807)) with [libvirtualhid](https://github.com/LizardByte/libvirtualhid), but that route uses a separate paid-license service and an Apple entitlement (`com.apple.developer.hid.virtual.device`), which an app without an Apple developer account cannot have. Still need to assess whether there is another route.
 5. **Manual test pending** (macOS, version 0.1.1): confirm on the real Mac that the stream continues if the lid is closed right after plugging in or unplugging the charger. The fix compiles and passes its tests, but the failure cannot be simulated without closing the lid. Steps, to repeat several times because the failure did not always appear:

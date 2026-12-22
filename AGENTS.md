@@ -258,7 +258,7 @@ rm -rf .tasks/<x>
   5. `docs/configuration.md`
   6. Locale `en.json`
 
-  `tests/integration/test_config_consistency.cpp` checks this consistency.
+  `tests/integration/test_config_consistency.cpp` checks this consistency. The options must be in the same order in `config.html` and in `docs/configuration.md`.
 - Unit tests: GoogleTest, in `tests/unit`. They are detected automatically.
 - Linux-only tests are wrapped in `#ifdef __linux__`.
 
