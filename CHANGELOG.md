@@ -2,6 +2,23 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.5] - Unreleased
+
+### Changed
+
+- macOS: the build script (`scripts/macos_build.sh`) pins the version and the SHA-256 of micromamba and miniupnpc and checks them before use. A download that was cut off is no longer reused.
+- macOS: `scripts/macos_build.sh package` and `all` need `BUILD_VERSION`. Before, without it, they built a 0.0.0 `.dmg` with no warning.
+
+### Fixed
+
+- macOS: if macOS rejects HDR, the stream switches to SDR completely. Before, the client still received it as HDR, with wrong colors and brightness.
+- macOS: if macOS removes the virtual display right after it is created, Apollo waits 10 s before creating it again. Before, it tried four times per second and the desktop rearranged itself in a loop.
+- macOS: if the capture keeps failing for 20 s, the stream ends even if a frame arrives now and then. Before, a single frame restarted the count and the client was left with a frozen image.
+- macOS: if the audio conversion fails, the client gets silence instead of loud noise.
+- macOS: memory errors when streaming from a microphone (`audio_sink` set), which could crash Apollo and leaked memory on every stream.
+- macOS: Apollo no longer restarts by itself when it was started from a terminal and the Screen Recording permission is granted.
+- macOS: the web UI always shows the real status of the virtual display, even if the config file holds another value.
+
 ## [0.2.4] - 2026-12-22
 
 ### Changed
