@@ -330,6 +330,8 @@ namespace platf::vdisplay {
     });
     if (edid_bytes.empty()) {
       BOOST_LOG(warning) << "EDID could not describe "sv << mode << "; the desktop will use the kernel fallback modes"sv;
+    } else if (edid::cvt_rb2(request.width, request.height, request.refresh_millihz).pixel_clock_khz > edid::dtd_max_pixel_clock_khz) {
+      BOOST_LOG(warning) << "Virtual display: "sv << mode << " needs a pixel clock above 655.35 MHz, which an EDID cannot describe; the monitor gets a lower refresh rate"sv;
     }
 
     const std::string state = "kms " + connector->card + " " + connector->name;

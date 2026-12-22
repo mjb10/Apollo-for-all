@@ -27,7 +27,6 @@ namespace platf::vdisplay::edid {
     constexpr double rb2_min_v_blank_us = 460.0;
 
     // EDID Detailed Timing Descriptor limits.
-    constexpr std::uint32_t dtd_max_pixel_clock_khz = 655350;  // 65535 units of 10 kHz
     constexpr std::uint32_t dtd_max_active = 4095;
     constexpr std::uint32_t min_refresh_hz = 24;
     constexpr std::uint32_t min_width_height = 64;
