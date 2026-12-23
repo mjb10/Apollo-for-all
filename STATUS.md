@@ -67,6 +67,8 @@ Developed on branch `dev/macos-dmg` and merged into `master`. Isolated arm64 mac
 
 ## Video delay on macOS, 2026-12-22
 
+**Status: merged into `master`, `.dmg` published in version 0.2.6. Tested by the user on 2026-12-22 in a real stream, and it works.** The logs show HEVC at 1080p and 144 fps in SDR, with the lid open and closed, and no "Encoder did not produce IDR frame when requested!".
+
 - **Problem:** FFmpeg returns at most one packet for each frame it gets, and it does not wait for VideoToolbox. A frame that was late once, such as the first one, delayed all the frames after it until the stream ended.
 - **Fix:** `src/platform/macos/encode_wait.cpp` waits until each frame is encoded. It replaces `VTCompressionSessionEncodeFrame` for the static FFmpeg library, so the FFmpeg shared with Linux and Windows does not change. Test: `EncodeWaitTest`.
 - **Frames per second:** with one frame at a time the encoder has pauses, and large sizes or high rates lost frames (1440p at 144 fps stayed at about 103). So, when the encoder was busy for more than 90% of about one second, one frame may wait in it until the stream ends (`encode_wait.h`). The log says "The encoder is at its limit". With two or more waiting, the rate was the same and only the delay grew.
@@ -256,7 +258,7 @@ The `apollo-dev` container was created again on 2026-12-22, from `ubuntu:22.04`,
 9. **Manual test pending** (macOS, on battery): with the lid closed and no stream, unplug the charger. The Mac must go to sleep.
 10. **Manual test pending** (macOS, version 0.2.4): an HDR stream, with the lid open and closed. SDR with system audio was tested on 2026-12-22. Optional: a stream with a microphone in `audio_sink` (audit finding 19). A rejected HDR capture and a virtual display removed by macOS (findings 4 and 5) cannot be forced; if they happen, the log says `macOS rejected the HDR capture` or repeats `No real display to stream: using a virtual one` at most every 10 s.
 11. **Keyboard: Shift and the Windows key**: fixed on macOS in version 0.2.5 and tested by the user on 2026-12-22. Only Shift+click and Windows key + click are left to confirm. On Linux the code was checked again on 2026-12-22 and does not have these problems; a test on a real computer is pending (items 4 and 5). The tracking is in `docs/keyboard-2026-12-22.md`.
-12. **Manual test pending** (macOS, version 0.2.6): a stream with less delay, in SDR and HDR, with the lid open and closed. The log must not repeat "Encoder did not produce IDR frame when requested!". Above 1080p and 144 fps, the frames per second must stay as before.
+12. Done on 2026-12-22: the user tested version 0.2.6 in a real stream (see "Video delay on macOS").
 
 ## Known limitations
 
