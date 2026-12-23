@@ -280,6 +280,7 @@ Other related points:
 
 - Capture accepts an output name (for example `HDMI-A-1`) besides the numeric index (wlgrab, kmsgrab, x11grab and `video.cpp`; the rule is `platf::is_output_name` in `src/platform/linux/misc.h`). An unknown name fails instead of falling back to another output, so the encoder probe picks one that can capture that GPU.
 - If the display cannot be opened again for 20 s during a stream, the stream ends instead of leaving the client with a frozen image, like on macOS (`reinit_deadline` in `src/video.cpp`, inside `#ifdef __linux__`).
+- Video delay: the FFmpeg options of NVENC (`delay=0`, `surfaces=1`, `zerolatency=1`) and VAAPI (`async_depth=1`) in `src/video.cpp` make the packet of each frame come out in the same call that sends it. Do not raise them without measuring again: one frame waiting in VAAPI only doubled the delay (see "Video delay on Linux" in `STATUS.md`).
 - Configuration option `linux_virtual_display` (on by default): it is detected automatically and used on each stream. It can be turned off in Settings > Audio/Video.
 - The AppImage `--install` installs the helper in `/usr/local/libexec/apollo/` and a sudoers rule in `/etc/sudoers.d/apollo-vdisplay`. On NixOS it prints the `security.sudo.extraRules` snippet.
 

@@ -90,6 +90,40 @@ Developed on branch `dev/macos-dmg` and merged into `master`. Isolated arm64 mac
 - **IDR message:** "Encoder did not produce IDR frame when requested!" compared the request with the packet of an earlier frame. The check in `encode_avcodec` (`src/video.cpp`, shared code) now looks at the packet of that same frame. In the test, the encoder honored every request.
 - **Not explained:** in the stream of 2026-12-22, Moonlight asked for an IDR frame once per minute, probably after losing packets. The delay between the Mac and the router also rose from 3 ms to between 36 and 98 ms once per minute. The cause is outside Apollo or not confirmed: try the Mac with a network cable.
 
+## Video delay on Linux, 2026-12-22
+
+- **Checked for version 0.2.6:** the macOS fix (each frame is sent as soon as it is encoded, and one frame may wait when the encoder is at its limit) was checked on Linux. Nothing needs to change.
+- **Each frame comes out at once:** Apollo opens NVENC with `delay=0`, `surfaces=1` and `zerolatency=1`, and VAAPI with `async_depth=1` (`src/video.cpp`). With them FFmpeg waits for each frame, and the packet of a frame comes out in the same call that sends it. The encode thread always takes the newest captured image, so frames do not pile up before the encoder either.
+- **One frame waiting does not help:** with VAAPI and `async_depth=2`, one frame stays in the encoder: the frames per second were the same and the delay doubled. With NVENC, FFmpeg kept no frame, even with `delay=1`, `surfaces=2` and `zerolatency=0`, and the frames per second did not change beyond the normal spread between runs.
+- **Software:** libx264, the only software codec unless the settings force HEVC, sends each frame at once. libx265 keeps one frame during the whole stream, because FFmpeg gives it 2 frame threads. It is only used when the settings force HEVC and there is no hardware encoder. Not changed.
+- **Measured** on a laptop with an Intel UHD 630 (VAAPI, iHD driver 22.3.1) and an NVIDIA Quadro RTX 3000 (NVENC, driver 620.85.02), with a test program that uses the FFmpeg 7.1 of Apollo, its encoder settings and generated images, half of them very demanding, as on macOS. Each case ran for 6 s. The delay goes from the moment an image is due until its packet comes out: it is not the whole delay of the stream. At the limit of the encoder, the frames per second changed up to about 40% from one run to another (for example NVENC HEVC 1440p at 144 fps: 72 and 102). The Intel GPU is an older model: with these images it does not reach 60 fps with HEVC at 1080p, and the content of a real desktop is much easier.
+
+| Encoder, size and rate | Delay | Frames per second | Packet in the same call |
+|---|---|---|---|
+| NVENC HEVC 1080p, 60 fps | 5 ms | 60 | 100% |
+| NVENC HEVC 1080p, 144 fps | 5 ms | 144 | 100% |
+| NVENC HEVC 1080p, 240 fps | 5 to 9 ms | 140 to 229 | 100% |
+| NVENC HEVC 1440p, 144 fps | 12 to 17 ms | 72 to 102 | 100% |
+| NVENC HEVC 4K, 60 fps | 25 to 39 ms | 33 to 49 | 100% |
+| NVENC H.264 1080p, 60 fps | 11 ms | 60 | 100% |
+| NVENC H.264 1080p, 144 fps | 9 to 15 ms | 79 to 115 | 100% |
+| VAAPI H.264 1080p, 60 fps | 10 ms | 60 | 100% |
+| VAAPI H.264 1080p, 144 fps | 6 ms | 144 | 100% |
+| VAAPI H.264 1440p, 60 fps | 19 ms | 60 | 100% |
+| VAAPI HEVC 1080p, 60 fps | 27 ms | 55 | 100% |
+| VAAPI HEVC 4K, 60 fps | 74 ms | 16 | 100% |
+| libx264 720p, 60 fps (container, no GPU) | 6 to 8 ms | 60 | 100% |
+
+With one frame waiting in VAAPI (`async_depth=2`):
+
+| VAAPI, size and rate | Delay now | Delay with one waiting | Frames per second now | Frames per second with one waiting |
+|---|---|---|---|---|
+| H.264 1080p, 60 fps | 10 ms | 17 ms | 60 | 60 |
+| H.264 1440p, 144 fps | 17 ms | 31 ms | 72 | 72 |
+| HEVC 1080p, 144 fps | 22 ms | 41 ms | 53 | 54 |
+| HEVC 1440p, 144 fps | 33 ms | 67 ms | 34 | 32 |
+| HEVC 4K, 60 fps | 74 ms | 131 ms | 16 | 16 |
+
 ## Audit fixes on macOS, 2026-12-22
 
 **Status: merged into `master`, `.dmg` published in version 0.2.4. Tested on 2026-12-22 on the real Mac:** an SDR stream (1920x1080, 144 Hz) with system audio started with the lid open and went on in the virtual display when the lid was closed. Findings 4, 5, 6, 7, 10, 14, 15, 17, 18, 19 and the macOS part of 11 of `docs/audit-2026-12-21.md`, where each one has its commit.
